@@ -1,21 +1,13 @@
-import fs from "node:fs"
 import path from "node:path"
 import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures"
+import { openNote, snapshotNotes } from "../obsidian/notes"
 import { PLUGIN_ID } from "../obsidian/paths"
 
 const TREE = "読書会の集客"
 const COMMAND = `${PLUGIN_ID}:hand-branch-to-ai`
 const SENTINEL = "clipboard before the command"
 
-async function openNote(page: Page, notePath: string): Promise<void> {
-  await page.evaluate(async (p) => {
-    const file = window.app.vault.getFileByPath(p)
-    if (!file) throw new Error(`no file at ${p}`)
-    await window.app.workspace.getLeaf(false).openFile(file)
-  }, notePath)
-  await expect.poll(() => page.evaluate(() => window.app.workspace.getActiveFile()?.path)).toBe(notePath)
-}
 
 // Electron's clipboard module reads the system clipboard without needing focus or a permission prompt.
 function electronClipboard(page: Page, write?: string): Promise<string> {
@@ -40,18 +32,6 @@ async function runCommand(page: Page): Promise<void> {
   await page.evaluate((id) => window.app.commands.executeCommandById(id), COMMAND)
 }
 
-function snapshotNotes(vaultDir: string): Record<string, { mtimeMs: number; content: string }> {
-  const result: Record<string, { mtimeMs: number; content: string }> = {}
-  for (const entry of fs.readdirSync(vaultDir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".md")) continue
-    const full = path.join(entry.parentPath, entry.name)
-    result[path.relative(vaultDir, full)] = {
-      mtimeMs: fs.statSync(full).mtimeMs,
-      content: fs.readFileSync(full, "utf8"),
-    }
-  }
-  return result
-}
 
 const RETURN_SHAPE = `## 返す形
 
@@ -138,18 +118,27 @@ test("a branch at the root of the tree is handed over too", async ({ obsidian })
   expect(bundle.endsWith(RETURN_SHAPE)).toBe(true)
 })
 
-test("text typed into the open note before it is saved goes into the bundle", async ({ obsidian }) => {
+test("text typed but not yet saved goes into the bundle, even with the tree panel focused", async ({ obsidian }) => {
   const { page } = obsidian
+  await page.evaluate((id) => window.app.commands.executeCommandById(`${id}:open-tree`), PLUGIN_ID)
+  await expect(page.locator(".issue-tree-view")).toBeVisible()
   await openNote(page, `${TREE}/告知の実務タスク.md`)
+  await expect.poll(() => offered(page)).toBe(true)
   await electronClipboard(page, SENTINEL)
 
-  await expect.poll(() => offered(page)).toBe(true)
+  // One synchronous step, so Obsidian's autosave cannot write the line to disk first.
   await page.evaluate((id) => {
-    const editor = (window.app.workspace as unknown as {
+    const workspace = window.app.workspace as unknown as {
       activeEditor: { editor: { getValue(): string; setValue(text: string): void } } | null
-    }).activeEditor?.editor
+      activeLeaf: { view: { getViewType(): string } } | null
+      getLeavesOfType(type: string): unknown[]
+      setActiveLeaf(leaf: unknown, options: { focus: boolean }): void
+    }
+    const editor = workspace.activeEditor?.editor
     if (!editor) throw new Error("no editor for the open note")
     editor.setValue(`${editor.getValue()}\n- 打ったばかりで、まだ保存していない行\n`)
+    workspace.setActiveLeaf(workspace.getLeavesOfType("issue-tree-view")[0], { focus: true })
+    if (workspace.activeLeaf?.view.getViewType() !== "issue-tree-view") throw new Error("the tree panel is not focused")
     window.app.commands.executeCommandById(id)
   }, COMMAND)
 

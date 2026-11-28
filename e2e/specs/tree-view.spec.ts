@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures"
+import { openNote, snapshotNotes } from "../obsidian/notes"
 import { PLUGIN_ID } from "../obsidian/paths"
 
 // The tree in e2e/fixtures/vault/読書会の集客/Index.md, as [depth, name].
@@ -19,13 +20,6 @@ const FIXTURE_TREE: [number, string][] = [
 
 const panel = (page: Page) => page.locator(".issue-tree-view")
 
-async function openNote(page: Page, notePath: string): Promise<void> {
-  await page.evaluate(async (p) => {
-    const file = window.app.vault.getFileByPath(p)
-    if (!file) throw new Error(`no file at ${p}`)
-    await window.app.workspace.getLeaf(false).openFile(file)
-  }, notePath)
-}
 
 async function openTree(page: Page): Promise<void> {
   await page.evaluate((id) => window.app.commands.executeCommandById(`${id}:open-tree`), PLUGIN_ID)
@@ -49,18 +43,6 @@ const activeBranch = (page: Page) =>
   panel(page).locator(".issue-tree-branch-self.is-active .issue-tree-name").allTextContents()
 const activeFile = (page: Page) => page.evaluate(() => window.app.workspace.getActiveFile()?.path ?? null)
 
-function snapshotNotes(vaultDir: string): Record<string, { mtimeMs: number; content: string }> {
-  const result: Record<string, { mtimeMs: number; content: string }> = {}
-  for (const entry of fs.readdirSync(vaultDir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".md")) continue
-    const full = path.join(entry.parentPath, entry.name)
-    result[path.relative(vaultDir, full)] = {
-      mtimeMs: fs.statSync(full).mtimeMs,
-      content: fs.readFileSync(full, "utf8"),
-    }
-  }
-  return result
-}
 
 test("open-tree shows the scenes in the same order and nesting", async ({ obsidian }) => {
   const { page } = obsidian
