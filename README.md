@@ -1,8 +1,10 @@
 # IssueTree
 
-Build issue trees from your notes to break a problem into questions and answers.
+Grow an issue tree of questions as Markdown notes, keep the whole tree in view, and hand any branch to an AI for deeper research.
 
-> この説明は仮置きです。IssueTree が何をするかは未確認で、決まったら書き換えます。
+問いを木（イシューツリー）で持ち、枝を 1 本ずつ Markdown ノートとして育てるためのプラグインです。枝が増えて長くなっても木の全体と今いる枝が見え、枝を AI に渡して深掘りした結果を子の枝として足していけます。
+
+> 開発中（0.1.0 の前）です。上の機能はまだ入っていません。
 
 ## 開発
 

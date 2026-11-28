@@ -3,7 +3,7 @@
 	"name": "IssueTree",
 	"version": "0.1.0",
 	"minAppVersion": "1.13.0",
-	"description": "Build issue trees from your notes to break a problem into questions and answers.",
+	"description": "Grow an issue tree of questions as Markdown notes, keep the whole tree in view, and hand any branch to an AI for deeper research.",
 	"author": "Hiroya Iizuka",
 	"authorUrl": "https://github.com/hiroyaiizuka",
 	"isDesktopOnly": false
