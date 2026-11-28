@@ -136,7 +136,7 @@ test("text typed but not yet saved goes into the bundle, even with the tree pane
     }
     const editor = workspace.activeEditor?.editor
     if (!editor) throw new Error("no editor for the open note")
-    editor.setValue(`${editor.getValue()}\n- 打ったばかりで、まだ保存していない行\n`)
+    editor.setValue(`${editor.getValue().trimEnd()}\n- 打ったばかりで、まだ保存していない行\n`)
     workspace.setActiveLeaf(workspace.getLeavesOfType("issue-tree-view")[0], { focus: true })
     if (workspace.activeLeaf?.view.getViewType() !== "issue-tree-view") throw new Error("the tree panel is not focused")
     window.app.commands.executeCommandById(id)
