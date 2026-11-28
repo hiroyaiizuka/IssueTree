@@ -42,7 +42,7 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 ## 触らないもの
 
 - `manifest.json` の `id`、リリース済みのコマンド ID、保存形式は変えない。
-- 本番の Vault をテストに使わない。手で試すのは `test-vault/`（git 管理外）だけ。
+- 本番の Vault（会社の Vault を含む）をテストに使わない。手で試すのは `test-vault/`（git 管理外）だけ。
 - `main.js`、`node_modules/`、`e2e-results/`、`artifacts/`、`memory/` をコミットしない。
 - タグ打ち・リリース・main への直接 push は本人の指示があるときだけ。
 
@@ -53,5 +53,10 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 
 ## このプラグインで絶対に守ること
 
-- 〈仮置き・未確認。オーナーに確認中〉Markdown ノートを正本にする。決まるまで保存形式・設定キー・コマンド ID を増やさない。
-- Markdown ノートを閲覧・表示するだけの操作で、ファイルを書き換えない。
+- Markdown ノートが唯一の正本（本人決定）。木の構造も Markdown の中に持ち、独自の DB や隠しファイルに正本を置かない。
+- 木をどこに持つかはオーナーの確認待ち（推奨は Longform の `Index.md`）。確認が取れるまで、索引や枝ノートに書く実装を main に入れない。決まったら `docs/architecture.md` に本人決定として書き、この行を直す。
+- 利用者の既存のノートと索引を壊さない。書き戻しの約束（知らないキーと順序を残す・ノートを先に作る・索引に書くのは IssueTree だけ）は `docs/architecture.md` が正本。
+- 閲覧・表示だけの操作で、ファイルを書き換えない。
+- 枝ノートの frontmatter のキー・設定キー・コマンド ID を勝手に増やさない。増やすときは `docs/product-plan.md` で決め、本人に確かめてから。
+- ネットワーク通信・API キー・費用：MVP はプラグイン自身は通信せず、API キーも持たない。手元の `claude` を起動する機能は、起動のたびに何を渡しどこに書くかを見せて押してもらう（明示の opt-in）。LLM の API を直接呼ぶ機能は、設定で opt-in、鍵は設定に置きログやノートに書かない、費用の目安を見せる。細かい仕様は `docs/product-plan.md`。
+- `isDesktopOnly` は `false`。Node を使う機能（`child_process` など）は `Platform.isDesktopApp` の分岐の中だけで登録し、`require` もその中で呼ぶ。モバイルでは隠す。
