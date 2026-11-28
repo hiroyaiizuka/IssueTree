@@ -1,0 +1,23 @@
+import { getLanguage } from 'obsidian';
+
+const en = {
+	openTree: 'Open tree',
+	viewTitle: 'Issue tree',
+	noFile: 'Open a note to see the tree it belongs to.',
+	noTree: 'This note is not in an issue tree. A tree is an index note whose frontmatter has longform.format: scenes.',
+	singleNote: 'This index is a single-note project (longform.format: single), so it is not shown as a tree.',
+	notInTree: 'The open note is in this tree\'s folder but not in the tree.',
+	missingNote: (name: string) => `There is no note named "${name}".`,
+};
+
+const ja: typeof en = {
+	openTree: '木を開く',
+	viewTitle: 'イシューツリー',
+	noFile: 'ノートを開くと、そのノートの木が出ます。',
+	noTree: 'このノートはどの木にも入っていません。木は、frontmatter に longform.format: scenes を持つ索引のノートです。',
+	singleNote: 'この索引は 1 枚のノートのプロジェクト（longform.format: single）なので、木として出しません。',
+	notInTree: '開いているノートは、この木のフォルダにありますが、木には入っていません。',
+	missingNote: (name: string) => `「${name}」というノートはありません。`,
+};
+
+export const t = getLanguage().startsWith('ja') ? ja : en;

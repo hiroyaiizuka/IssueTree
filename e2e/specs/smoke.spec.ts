@@ -3,7 +3,7 @@ import { PLUGIN_ID } from "../obsidian/paths"
 
 // The command IDs the plugin registers. Once released they are stable API:
 // add to this list, never rename. Keep it in sync with src/.
-const COMMAND_IDS = ["greet", "count-selected-words"].map(
+const COMMAND_IDS = ["open-tree"].map(
   (id) => `${PLUGIN_ID}:${id}`,
 )
 
@@ -25,28 +25,4 @@ test("registers its commands", async ({ obsidian }) => {
   )
 
   expect(registered.sort()).toEqual([...COMMAND_IDS].sort())
-})
-
-test("opens its settings tab", async ({ obsidian }) => {
-  const { page } = obsidian
-  await page.evaluate((id) => {
-    window.app.setting.open()
-    window.app.setting.openTabById(id)
-  }, PLUGIN_ID)
-
-  // Obsidian 1.13 opens settings in a popout window, so read the tab through
-  // the settings object rather than the main window's DOM.
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const tab = window.app.setting.activeTab
-        return {
-          id: tab?.id,
-          attached: tab?.containerEl.isConnected ?? false,
-          rendersSettings: (tab?.containerEl.querySelectorAll(".setting-item").length ?? 0) > 0,
-        }
-      }),
-    )
-    .toEqual({ id: PLUGIN_ID, attached: true, rendersSettings: true })
-  await page.evaluate(() => window.app.setting.close())
 })
