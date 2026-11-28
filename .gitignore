@@ -1,0 +1,35 @@
+# vscode
+.vscode 
+
+# Intellij
+*.iml
+.idea
+
+# npm
+node_modules
+
+# Don't include the compiled main.js file in the repo.
+# They should be uploaded to GitHub releases instead.
+main.js
+
+# Exclude sourcemaps
+*.map
+
+# obsidian
+data.json
+
+# Exclude macOS Finder (System Explorer) View States
+.DS_Store
+obsidian-review.json
+
+# 実機 E2E の結果と、手で試す用の Vault
+e2e-results
+test-vault
+
+# 使い捨てのメモ・1回の実行の証跡・開発メモリ（Basic Memory の実体）
+tmp
+artifacts
+memory
+
+# 手元だけの設定（OBSIDIAN_PLUGIN_DIR など）
+.env

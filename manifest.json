@@ -1,0 +1,10 @@
+{
+	"id": "harness-starter",
+	"name": "Harness Starter",
+	"version": "1.0.0",
+	"minAppVersion": "1.13.0",
+	"description": "Greets you and counts the words you select.",
+	"author": "Hiroya Iizuka",
+	"authorUrl": "https://github.com/hiroyaiizuka",
+	"isDesktopOnly": false
+}

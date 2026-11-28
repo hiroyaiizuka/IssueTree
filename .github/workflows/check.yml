@@ -1,0 +1,51 @@
+# push と PR のたびに回る品質ゲート。コミット前フックは lint だけなので、残りはここで見る。
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # lint → typecheck → 単体テスト → build → Obsidian の自動審査の再現
+      - run: npm run check
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/obsidian-plugin-e2e
+          key: obsidian-e2e-${{ hashFiles('e2e/obsidian/paths.ts') }}
+      # 本物の Obsidian（固定した版の AppImage）を仮想ディスプレイで起動して確かめる
+      - run: xvfb-run -a npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: e2e-results/

@@ -1,0 +1,39 @@
+# ハーネスと検証手順
+
+## テストの層
+
+| 層 | コマンド | どこで回るか | 何を見るか |
+| --- | --- | --- | --- |
+| 整形 | （自動） | Claude の編集後フック、pre-commit | `eslint --fix`（`@stylistic` の整形ルール） |
+| lint | `npm run lint` | pre-commit（ステージ分）、CI | Obsidian 推奨ルール＋整形 |
+| 型 | `npm run typecheck` | CI | `src/` と `e2e/` |
+| 単体 | `npm test` | CI | vitest。`obsidian` は `tests/obsidian-stub.ts` に差し替え |
+| 審査の再現 | `npm run review:obsidian` | CI、リリース前 | Obsidian の自動審査（manifest・LICENSE・依存・CSS） |
+| 実機 E2E | `npm run test:e2e` | CI（e2e ジョブ）、クラウドのセッション | 本物の Obsidian 1.13.7 で起動・コマンド・設定 |
+
+`npm run check` は上から「審査の再現」までを順に回す。
+
+## 実機 E2E
+
+手順は `.claude/skills/obsidian-e2e-tester/SKILL.md`。Linux x64 だけで動く（Mac では CI かクラウドで回す）。
+
+### E2E ケース一覧
+
+| spec | 確かめること |
+| --- | --- |
+| `smoke.spec.ts` | 読み込まれる・コマンドが登録される・設定が開く |
+
+## 手で試すとき
+
+1. `test-vault/` を Obsidian で開く（git 管理外。本番の Vault は使わない）。
+2. `.env` に `OBSIDIAN_PLUGIN_DIR=<test-vault>/.obsidian/plugins/<plugin-id>` を書く。
+3. `npm run dev` を回したまま編集する。保存のたびに 3 ファイルがそこへ書き出される。
+
+## リリース手順
+
+1. `npm version patch`（`manifest.json` と `versions.json` も上がる）。
+2. main に入ったら、`manifest.json` の version と同じタグ（`v` なし）を push する。
+3. `.github/workflows/release.yml` が `npm run check` を通してから、attestation 付きで GitHub Release を作る。
+4. 初回だけ、コミュニティプラグインへの提出は本人が行う。
+
+Obsidian の審査は、ここで再現できない部分（マルウェアと依存の走査）もある。手元で通っても審査に通るとは限らないが、手元で落ちるものは必ず落ちる。
