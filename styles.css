@@ -1,1 +1,44 @@
 /* プラグインの CSS。セレクタはプラグイン固有のクラスで包む（Obsidian 本体のクラスを上書きしない）。 */
+.issue-tree-view .issue-tree-breadcrumb {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+	padding-bottom: var(--size-4-2);
+	margin-bottom: var(--size-4-2);
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.issue-tree-view .issue-tree-crumb {
+	cursor: var(--cursor);
+}
+
+.issue-tree-view .issue-tree-crumb:hover,
+.issue-tree-view .issue-tree-crumb:last-child {
+	color: var(--text-normal);
+}
+
+.issue-tree-view .issue-tree-message {
+	padding: var(--size-4-2) 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.issue-tree-view .issue-tree-number {
+	flex-shrink: 0;
+	margin-inline-end: var(--size-4-2);
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.issue-tree-view .issue-tree-branch-self.is-missing .issue-tree-name {
+	color: var(--text-faint);
+	text-decoration: line-through;
+}
+
+.issue-tree-view .issue-tree-branch .tree-item-children {
+	margin-inline-start: var(--size-4-2);
+	padding-inline-start: var(--size-4-2);
+	border-inline-start: var(--border-width) solid var(--background-modifier-border);
+}
