@@ -11,6 +11,7 @@ const en = {
 	handBranchToAi: 'Hand this branch to AI',
 	copiedBundle: (name: string) => `Copied the bundle for "${name}" to the clipboard. Paste it into your AI agent.`,
 	copyFailed: 'Could not copy the bundle to the clipboard. Click in the note and try again.',
+	notABranch: (name: string) => `"${name}" is no longer a branch of the tree, so nothing was copied.`,
 };
 
 const ja: typeof en = {
@@ -24,6 +25,7 @@ const ja: typeof en = {
 	handBranchToAi: 'この枝を AI に渡す',
 	copiedBundle: (name: string) => `「${name}」の束をクリップボードにコピーしました。AI のエージェントに貼ってください。`,
 	copyFailed: '束をクリップボードにコピーできませんでした。ノートをクリックしてから、もう一度打ってください。',
+	notABranch: (name: string) => `「${name}」はもう木の枝ではないので、何もコピーしませんでした。`,
 };
 
 export const t = getLanguage().startsWith('ja') ? ja : en;

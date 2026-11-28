@@ -48,6 +48,18 @@ export function locateTree(readings: IndexReading[], note: OpenNote | null): Tre
 	return { kind: 'no-tree' };
 }
 
+/**
+ * そのパスのノートを枝として載せている木。索引のパスの順で最初のもの。
+ * locateTree と違い、ある木の索引そのものでも、別の木の枝なら見つける。
+ */
+export function locateBranch(readings: IndexReading[], path: string): IssueTree | null {
+	const sorted = [...readings].sort((a, b) => indexPathOf(a).localeCompare(indexPathOf(b)));
+	for (const reading of sorted) {
+		if (reading.kind === 'tree' && trailTo(reading.tree.roots, path)) return reading.tree;
+	}
+	return null;
+}
+
 function indexPathOf(reading: IndexReading): string {
 	return reading.kind === 'tree' ? reading.tree.indexPath : reading.indexPath;
 }

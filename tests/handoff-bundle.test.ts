@@ -9,6 +9,14 @@ function treeOf(indexPath: string, longform: Record<string, unknown>): IssueTree
 	return reading.tree;
 }
 
+const bundleFor = (tree: IssueTree, branchPath: string, noteBody = '') =>
+	buildHandoffBundle({
+		tree,
+		branchPath,
+		noteBody,
+		destination: { folder: tree.branchFolder, indexPath: tree.indexPath },
+	});
+
 // e2e/fixtures/vault/読書会の集客/Index.md と同じ木。
 const fixture = treeOf('読書会の集客/Index.md', {
 	format: 'scenes',
@@ -33,11 +41,7 @@ const section = (bundle: string | null, heading: string): string => {
 
 describe('buildHandoffBundle', () => {
 	it('builds the whole bundle for a branch two levels down', () => {
-		const bundle = buildHandoffBundle({
-			tree: fixture,
-			branchPath: '読書会の集客/問い - 数字は届くか.md',
-			noteBody: '\n## 結論\n\n- （まだ無い）\n',
-		});
+		const bundle = bundleFor(fixture, '読書会の集客/問い - 数字は届くか.md', '\n## 結論\n\n- （まだ無い）\n');
 		expect(bundle).toBe(`# 深掘りの依頼：問い - 数字は届くか
 
 ## 木の全体像
@@ -92,7 +96,7 @@ describe('buildHandoffBundle', () => {
 	});
 
 	it('lists the other root branches as siblings of a branch at the root', () => {
-		const bundle = buildHandoffBundle({ tree: fixture, branchPath: '読書会の集客/枝0 何を回すか.md', noteBody: '' });
+		const bundle = bundleFor(fixture, '読書会の集客/枝0 何を回すか.md', '');
 		expect(section(bundle, 'この枝までの問い')).toBe('## この枝までの問い\n\n1. 枝0 何を回すか');
 		expect(section(bundle, '兄弟の枝')).toBe('## 兄弟の枝\n\n- 木の全体\n- 枝1 改善のループ\n- 資料1 調査レポート');
 		expect(section(bundle, 'この枝のノート')).toBe('## この枝のノート\n\n（本文なし）');
@@ -105,7 +109,7 @@ describe('buildHandoffBundle', () => {
 			sceneFolder: 'branches',
 			scenes: ['a', [['deep', 'deeper']], 'b'],
 		});
-		const bundle = buildHandoffBundle({ tree: skipped, branchPath: 'branches/deeper.md', noteBody: 'body' });
+		const bundle = bundleFor(skipped, 'branches/deeper.md', 'body');
 		expect(section(bundle, '木の全体像')).toBe(
 			'## 木の全体像\n\n- 1 a\n  - 1.1 deep\n  - 1.2 deeper ← いまここ\n- 2 b',
 		);
@@ -117,26 +121,31 @@ describe('buildHandoffBundle', () => {
 
 	it('says there are no siblings for an only child', () => {
 		const only = treeOf('t/Index.md', { format: 'scenes', scenes: ['parent', ['child']] });
-		const bundle = buildHandoffBundle({ tree: only, branchPath: 't/child.md', noteBody: 'x' });
+		const bundle = bundleFor(only, 't/child.md', 'x');
 		expect(section(bundle, '兄弟の枝')).toBe('## 兄弟の枝\n\n- （なし）');
 	});
 
-	it('names the vault root as the folder when the index sits at the root', () => {
-		const atRoot = treeOf('Index.md', { format: 'scenes', sceneFolder: '/', scenes: ['n'] });
-		const bundle = buildHandoffBundle({ tree: atRoot, branchPath: 'n.md', noteBody: '' });
-		expect(section(bundle, '返す形')).toContain('Vault の `/`');
+	it('fills the folder and the index from the destination, naming the vault root as /', () => {
+		const bundle = buildHandoffBundle({
+			tree: fixture,
+			branchPath: '読書会の集客/木の全体.md',
+			noteBody: '',
+			destination: { folder: '', indexPath: 'trees/読書会.md' },
+		});
+		expect(section(bundle, '返す形')).toContain('- **置き場**：Vault の `/`。');
+		expect(section(bundle, '返す形')).toContain('- **索引（`trees/読書会.md`）には触らない。');
 	});
 
 	it('marks only the first of two branches with the same name, as the tree view does', () => {
 		const twice = treeOf('t/Index.md', { format: 'scenes', scenes: ['a', ['dup'], 'b', ['dup']] });
-		const bundle = buildHandoffBundle({ tree: twice, branchPath: 't/dup.md', noteBody: '' });
+		const bundle = bundleFor(twice, 't/dup.md', '');
 		expect(section(bundle, '木の全体像')).toBe(
 			'## 木の全体像\n\n- 1 a\n  - 1.1 dup ← いまここ\n- 2 b\n  - 2.1 dup',
 		);
 	});
 
 	it('returns null for a note the tree does not list', () => {
-		expect(buildHandoffBundle({ tree: fixture, branchPath: '読書会の集客/メモ 下書き.md', noteBody: '' })).toBeNull();
-		expect(buildHandoffBundle({ tree: fixture, branchPath: '読書会の集客/Index.md', noteBody: '' })).toBeNull();
+		expect(bundleFor(fixture, '読書会の集客/メモ 下書き.md', '')).toBeNull();
+		expect(bundleFor(fixture, '読書会の集客/Index.md', '')).toBeNull();
 	});
 });

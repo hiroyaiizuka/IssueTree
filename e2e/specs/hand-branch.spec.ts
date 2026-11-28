@@ -131,6 +131,27 @@ test("a branch at the root of the tree is handed over too", async ({ obsidian })
   expect(bundle.endsWith(RETURN_SHAPE)).toBe(true)
 })
 
+test("text typed into the open note before it is saved goes into the bundle", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, `${TREE}/告知の実務タスク.md`)
+  await electronClipboard(page, SENTINEL)
+
+  const ran = await page.evaluate((id) => {
+    const editor = (window.app.workspace as unknown as {
+      activeEditor: { editor: { getValue(): string; setValue(text: string): void } } | null
+    }).activeEditor?.editor
+    if (!editor) throw new Error("no editor for the open note")
+    editor.setValue(`${editor.getValue()}\n- 打ったばかりで、まだ保存していない行\n`)
+    return window.app.commands.executeCommandById(id)
+  }, COMMAND)
+  expect(ran).toBe(true)
+
+  await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
+  expect(await electronClipboard(page)).toContain(
+    "- [ ] 告知の実務タスク を調べる\n- 打ったばかりで、まだ保存していない行\n\n## 返す形",
+  )
+})
+
 test("the command is not offered on the index or on notes outside the tree", async ({ obsidian }) => {
   const { page } = obsidian
   await electronClipboard(page, SENTINEL)

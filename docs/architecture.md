@@ -48,7 +48,7 @@ src/
 
 ### 渡す束は A と B で 1 つの純粋な関数から作る（2026-11-28。product-plan の「渡す束の形」に従う）
 
-- **置き場**：束は `src/core/handoff-bundle.ts` の `buildHandoffBundle({ tree, branchPath, noteBody })` だけが作る。`tree` は `IssueTree`、`branchPath` は枝のノートのパス、`noteBody` は frontmatter を除いた本文。枝が木に載っていなければ `null` を返す。木の型だけを見て、`longform` や `scenes` は見ない（木の持ち方が変わっても作り直さない）。
-- **A と B の共用**：A（`hand-branch-to-ai`）は `src/hand-branch.ts` の `readHandoffBundle(app, file, tree)` で本文を読み（frontmatter は Obsidian の `getFrontMatterInfo` で除く）、束をクリップボードに入れる。B（`claude -p` の起動）も同じ `readHandoffBundle` で束を作り、標準入力に渡す。B 用に「返す形」を変えたくなったら、引数を足して `buildHandoffBundle` の中で分ける（別の関数を作らない）。
+- **置き場**：束は `src/core/handoff-bundle.ts` の `buildHandoffBundle({ tree, branchPath, noteBody, destination })` だけが作る。`tree` は `IssueTree`、`branchPath` は枝のノートのパス、`noteBody` は frontmatter を除いた本文、`destination` は AI が新しいノートを書くフォルダ（`folder`。Vault の根は `''`）と触らせない索引のパス（`indexPath`）。枝が木に載っていなければ `null` を返す。木の型だけを見て、`longform` や `scenes` は見ない。置き場と索引は木の持ち方で変わりうるので、関数の中では決めず、木の持ち方を知る呼び出し側（今は `src/hand-branch.ts` が `IssueTree.branchFolder`・`indexPath` から）が渡す。束の文面も「置き場」「索引」の語だけを使い、保存形式に固有の語を出さない。
+- **A と B の共用**：A（`hand-branch-to-ai`）は `src/hand-branch.ts` の `readHandoffBundle(app, file, tree)` で本文を読み（開いている編集画面があればその中身を使い、保存の前に打った分も入れる。frontmatter は Obsidian の `getFrontMatterInfo` で除く）、束をクリップボードに入れる。コマンドを出すかは `branchTreeOf(app, file)` で決める。開いているノートを枝として載せている木があるときだけ出す（`src/core/locate-tree.ts` の `locateBranch`。ある木の索引が別の木の枝でもあるときは、枝として載せている木を選ぶ）。B（`claude -p` の起動）も同じ `readHandoffBundle` で束を作り、標準入力に渡す。B 用に「返す形」を変えたくなったら、引数を足して `buildHandoffBundle` の中で分ける（別の関数を作らない）。
 - **意味**：全体像の番号は木のビューと同じ付け方（木の深さで `1`、`2.1` …。`scenes` の段が飛んでいても木の深さで数える）。「← いまここ」と兄弟は、同じ名前の枝が 2 つあれば木の並び順で最初の方を指す（`trailTo` と同じ）。置き場は `IssueTree.branchFolder`（Vault の根なら `/`）、索引の場所は `IssueTree.indexPath` で埋める。「返す形」は AI に索引を触らせず、ノートだけを書かせる。
 - **崩れる条件**：本文に `## 返す形` のような同じ見出しがあると、AI が束の区切りを取り違えうる（今は本文をそのまま入れる。product-plan の形のまま）。困ったら本文を区切りで囲む形を product-plan で決める。
