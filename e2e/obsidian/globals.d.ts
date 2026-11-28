@@ -6,15 +6,25 @@ interface E2ECommand {
   name: string
 }
 
+interface E2EFile {
+  path: string
+}
+
 interface E2EObsidianApp {
   vault: {
     adapter: { basePath: string }
     getName(): string
+    getFileByPath(path: string): E2EFile | null
+  }
+  metadataCache: {
+    getCache(path: string): { frontmatter?: Record<string, unknown> } | null
   }
   workspace: {
     layoutReady: boolean
     getLeavesOfType(type: string): unknown[]
     detachLeavesOfType(type: string): void
+    getActiveFile(): E2EFile | null
+    getLeaf(newLeaf?: boolean): { openFile(file: E2EFile): Promise<void> }
   }
   plugins: {
     isEnabled(): boolean
