@@ -300,16 +300,16 @@ A ではこの Markdown がクリップボードに入り、B では同じもの
 - 起動の引数に `--setting-sources user` が入っている（偽の `claude` が受け取った引数で確かめる）。`cwd` の上に `.claude/` があると、確認の画面にそのことが出る。
 - 実機 E2E では本物の `claude` を呼ばず、`PATH` の先頭に置いた偽の `claude`（決まった子ノートを書くだけのスクリプト）で確かめる。本物の `claude` で動くことは、本人が `test-vault/` で確かめる。
 
-## 予定のコマンド ID（案。今回は実装しない）
+## 予定のコマンド ID（案）
 
-| ID | 名前 |
-| --- | --- |
-| `open-tree` | 木を開く |
-| `add-child-question` | 問いを子として足す |
-| `hand-branch-to-ai` | この枝を AI に渡す |
-| `deepen-branch-with-claude-code` | この枝を Claude Code に深掘らせる（デスクトップだけ） |
+| ID | 名前 | 状態 |
+| --- | --- | --- |
+| `open-tree` | 木を開く | 実装済み（読むだけ） |
+| `add-child-question` | 問いを子として足す | 未実装 |
+| `hand-branch-to-ai` | この枝を AI に渡す | 未実装 |
+| `deepen-branch-with-claude-code` | この枝を Claude Code に深掘らせる（デスクトップだけ） | 未実装 |
 
-リリース前なら変えてよい。リリース後は変えない。型のサンプルコマンド（`greet`・`count-selected-words`）は最初の機能の PR で消す。
+リリース前なら変えてよい。リリース後は変えない。型のサンプルコマンド（`greet`・`count-selected-words`）は木のビューの PR で消した。
 
 ## マイルストーン
 
