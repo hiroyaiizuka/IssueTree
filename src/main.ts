@@ -1,4 +1,5 @@
 import { Plugin } from 'obsidian';
+import { branchTreeOf, handBranchToAi } from './hand-branch';
 import { t } from './strings';
 import { revealTreeView, TREE_VIEW_TYPE, TreeView } from './tree-view';
 
@@ -11,6 +12,18 @@ export default class IssueTreePlugin extends Plugin {
 			id: 'open-tree',
 			name: t.openTree,
 			callback: () => void revealTreeView(this.app),
+		});
+
+		this.addCommand({
+			id: 'hand-branch-to-ai',
+			name: t.handBranchToAi,
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				const tree = branchTreeOf(this.app, file);
+				if (!file || !tree) return false;
+				if (!checking) void handBranchToAi(this.app, file, tree);
+				return true;
+			},
 		});
 	}
 }

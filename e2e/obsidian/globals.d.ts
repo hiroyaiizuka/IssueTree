@@ -36,4 +36,6 @@ interface E2EObsidianApp {
 
 interface Window {
   app: E2EObsidianApp
+  /** Node's require, which Obsidian's renderer exposes (used for Electron's clipboard). */
+  require(id: string): unknown
 }
