@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { containsPath, type IssueTreeNode, trailTo } from '../src/core/issue-tree';
+import { type IssueTreeNode, trailTo } from '../src/core/issue-tree';
 import { arraysToIndentedScenes, readLongformIndex } from '../src/core/longform-index';
 
 // 名前と子だけを見る形に縮める。
@@ -133,7 +133,5 @@ describe('trailTo', () => {
 
 	it('returns null for a note outside the tree', () => {
 		expect(trailTo(tree.roots, 'z.md')).toBeNull();
-		expect(containsPath(tree, 'z.md')).toBe(false);
-		expect(containsPath(tree, 'a.md')).toBe(true);
 	});
 });

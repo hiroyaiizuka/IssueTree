@@ -1,18 +1,23 @@
-import { ItemView, Keymap, Notice, type TFile, type WorkspaceLeaf } from 'obsidian';
-import { type IssueTreeNode, trailTo } from './core/issue-tree';
+import { type App, ItemView, Keymap, Notice, type PaneType, type TFile } from 'obsidian';
+import type { IssueTreeNode } from './core/issue-tree';
 import { t } from './strings';
-import { locateTree, type TreeLocation } from './tree-location';
+import { findIndexPaths, hasIndexFrontmatter, locateTree, type TreeLocation } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
+
+/** 木のパネルを右のサイドバーに開く（既にあればそれを前に出す）。 */
+export async function revealTreeView(app: App): Promise<void> {
+	const leaf = app.workspace.getLeavesOfType(TREE_VIEW_TYPE)[0] ?? app.workspace.getRightLeaf(false);
+	if (!leaf) return;
+	await leaf.setViewState({ type: TREE_VIEW_TYPE, active: true });
+	await app.workspace.revealLeaf(leaf);
+}
 
 /** 開いているノートの木を出すサイドパネル。読むだけで、ファイルは書き換えない。 */
 export class TreeView extends ItemView {
 	private file: TFile | null = null;
+	private indexPaths = new Set<string>();
 	private renderedKey = '';
-
-	constructor(leaf: WorkspaceLeaf) {
-		super(leaf);
-	}
 
 	getViewType(): string {
 		return TREE_VIEW_TYPE;
@@ -27,25 +32,44 @@ export class TreeView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
+		const { workspace, metadataCache, vault } = this.app;
 		this.contentEl.addClass('issue-tree-view');
-		this.file = this.app.workspace.getActiveFile();
-		this.registerEvent(this.app.workspace.on('file-open', (file) => {
+		this.registerDomEvent(this.contentEl, 'click', (event) => this.onLinkClick(event, Keymap.isModEvent(event)));
+		this.registerDomEvent(this.contentEl, 'auxclick', (event) => {
+			if (event.button === 1) this.onLinkClick(event, 'tab');
+		});
+
+		this.registerEvent(workspace.on('file-open', (file) => {
 			this.file = file;
 			this.refresh();
 		}));
-		this.registerEvent(this.app.metadataCache.on('changed', () => this.refresh()));
-		this.registerEvent(this.app.metadataCache.on('resolved', () => this.refresh()));
-		this.registerEvent(this.app.vault.on('create', () => this.refresh()));
-		this.registerEvent(this.app.vault.on('rename', () => this.refresh()));
-		this.registerEvent(this.app.vault.on('delete', (deleted) => {
-			if (deleted.path === this.file?.path) this.file = null;
-			this.refresh();
+		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
+			const wasIndex = this.indexPaths.has(file.path);
+			const isIndex = hasIndexFrontmatter(cache.frontmatter);
+			if (isIndex) this.indexPaths.add(file.path);
+			else this.indexPaths.delete(file.path);
+			if (wasIndex || isIndex) this.refresh();
 		}));
-		this.refresh();
+		const rescan = () => {
+			if (this.file && !vault.getFileByPath(this.file.path)) this.file = null;
+			this.indexPaths = findIndexPaths(this.app);
+			this.refresh();
+		};
+		this.registerEvent(vault.on('create', rescan));
+		this.registerEvent(vault.on('rename', rescan));
+		this.registerEvent(vault.on('delete', rescan));
+
+		this.file = workspace.getActiveFile();
+		rescan();
+		// 起動時にパネルが復元されると、ノートより先に開くことがある。
+		workspace.onLayoutReady(() => {
+			this.file ??= workspace.getActiveFile();
+			rescan();
+		});
 	}
 
 	private refresh(): void {
-		const location = locateTree(this.app, this.file);
+		const location = locateTree(this.app, this.file, this.indexPaths);
 		const missing = location.kind === 'tree' ? this.missingPaths(location.tree.roots) : [];
 		// 同じ中身なら描き直さない（スクロールの位置を保つ）。
 		const key = JSON.stringify([location, missing]);
@@ -69,15 +93,14 @@ export class TreeView extends ItemView {
 			return;
 		}
 
-		const { tree, activePath } = location;
-		const trail = trailTo(tree.roots, activePath) ?? [];
+		const { tree, trail } = location;
 		const active = trail[trail.length - 1];
 
 		const crumbs = root.createDiv({ cls: 'issue-tree-breadcrumb' });
-		this.renderLink(crumbs, tree.title, tree.indexPath);
+		linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.indexPath);
 		for (const node of trail) {
 			crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
-			this.renderLink(crumbs, node.name, node.path);
+			linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
 		}
 		if (!location.inTree) root.createDiv({ cls: 'issue-tree-message', text: t.notInTree });
 
@@ -86,13 +109,15 @@ export class TreeView extends ItemView {
 			nodes.forEach((node, i) => {
 				const number = `${prefix}${i + 1}`;
 				const item = parent.createDiv({ cls: 'tree-item issue-tree-branch' });
-				const self = item.createDiv({ cls: 'tree-item-self is-clickable issue-tree-branch-self' });
-				self.dataset.path = node.path;
+				const self = linkTo(
+					item.createDiv({ cls: 'tree-item-self is-clickable issue-tree-branch-self' }),
+					node.name,
+					node.path,
+				);
 				self.toggleClass('is-active', node === active);
 				self.toggleClass('is-missing', missing.has(node.path));
 				self.createSpan({ cls: 'issue-tree-number', text: number });
 				self.createSpan({ cls: 'tree-item-inner issue-tree-name', text: node.name });
-				this.registerDomEvent(self, 'click', (event) => this.open(node.name, node.path, event));
 				if (node.children.length > 0) {
 					renderNodes(item.createDiv({ cls: 'tree-item-children' }), node.children, `${number}.`);
 				}
@@ -102,20 +127,23 @@ export class TreeView extends ItemView {
 		list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
 	}
 
-	private renderLink(parent: HTMLElement, name: string, path: string): void {
-		const link = parent.createSpan({ cls: 'issue-tree-crumb', text: name });
-		link.dataset.path = path;
-		this.registerDomEvent(link, 'click', (event) => this.open(name, path, event));
-	}
-
-	private open(name: string, path: string, event: MouseEvent): void {
+	private onLinkClick(event: MouseEvent, paneType: PaneType | boolean): void {
+		const link = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-path]') : null;
+		const { path, name } = link?.dataset ?? {};
+		if (path === undefined || name === undefined) return;
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) {
 			new Notice(t.missingNote(name));
 			return;
 		}
-		void this.app.workspace.getLeaf(Keymap.isModEvent(event)).openFile(file);
+		void this.app.workspace.getLeaf(paneType).openFile(file);
 	}
+}
+
+function linkTo(el: HTMLElement, name: string, path: string): HTMLElement {
+	el.dataset.path = path;
+	el.dataset.name = name;
+	return el;
 }
 
 function messageFor(kind: Exclude<TreeLocation['kind'], 'tree'>): string {

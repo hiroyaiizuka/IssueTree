@@ -27,7 +27,3 @@ export function trailTo(roots: IssueTreeNode[], path: string): IssueTreeNode[] |
 	}
 	return null;
 }
-
-export function containsPath(tree: IssueTree, path: string): boolean {
-	return trailTo(tree.roots, path) !== null;
-}
