@@ -4,12 +4,14 @@
 
 ```text
 src/
-├─ main.ts              登録とライフサイクルだけ（ビューとコマンド open-tree）
+├─ main.ts              登録とライフサイクルだけ（ビューとコマンド open-tree・hand-branch-to-ai）
 ├─ tree-view.ts         木のサイドパネル（ItemView）。IssueTree の木の型だけを見る
+├─ hand-branch.ts       枝のノートを読んで束を作り、クリップボードに入れる（A）。読むだけ
 ├─ tree-location.ts     索引のノートの一覧を持ち、metadata cache から読んで木を探す（読むだけ）
 ├─ strings.ts           画面の文言（英語と日本語）
 └─ core/                Obsidian に依存しない処理（単体テストの主な対象）
    ├─ issue-tree.ts     IssueTree 自身の木の型（IssueTreeNode・IssueTree）と、根からの道（trailTo）
+   ├─ handoff-bundle.ts 枝を AI に渡す束の Markdown（buildHandoffBundle）。A と B で共用
    ├─ locate-tree.ts    開いているノートが属する木を選ぶ（locateTree）
    └─ longform-index.ts Longform の索引の frontmatter → IssueTree の木（readLongformIndex）
 ```
@@ -43,3 +45,10 @@ src/
 - **木の見つけ方**（未確認 11 の推奨「今開いているノートの木を出す」）：Vault の Markdown ノートの frontmatter から索引を集め、(1) 開いているノートが索引そのもの、または枝として載っている木、(2) `format: single` の索引なら「木として扱わない」と出す、(3) 載っていないが枝のフォルダにある `type: issue-tree` のノートなら、その木を強調なしで出す（ほかのノートは「木に入っていない」とする。Vault の根に索引があっても、根のノートがみな木に見えないように）、の順に決める。複数の木が当てはまるときは索引のパスの順で最初のもの。
 - **読むだけ**：ビューはファイルを書かない。索引のノート（frontmatter に `longform:` を持つノート）の一覧を持ち、metadata cache の `changed` が索引のノートに来たときと、開いているノートの frontmatter が変わったとき、Vault の `create`・`rename`・`delete` のときに読み直す。全ノートを読み直すのは、パネルを開いたときと、フォルダごとの改名・削除のときだけ。中身が同じなら描き直さない。
 - **崩れる条件**：オーナーの答えが案 A 以外のとき（上のとおり差し替える）。索引のノートがとても多く、ノートを切り替えるたびに全部の索引を読むのが重くなったとき（そのときは読んだ木を持ち回る）。
+
+### 渡す束は A と B で 1 つの純粋な関数から作る（2026-11-28。product-plan の「渡す束の形」に従う）
+
+- **置き場**：束は `src/core/handoff-bundle.ts` の `buildHandoffBundle({ tree, branchPath, noteBody })` だけが作る。`tree` は `IssueTree`、`branchPath` は枝のノートのパス、`noteBody` は frontmatter を除いた本文。枝が木に載っていなければ `null` を返す。木の型だけを見て、`longform` や `scenes` は見ない（木の持ち方が変わっても作り直さない）。
+- **A と B の共用**：A（`hand-branch-to-ai`）は `src/hand-branch.ts` の `readHandoffBundle(app, file, tree)` で本文を読み（frontmatter は Obsidian の `getFrontMatterInfo` で除く）、束をクリップボードに入れる。B（`claude -p` の起動）も同じ `readHandoffBundle` で束を作り、標準入力に渡す。B 用に「返す形」を変えたくなったら、引数を足して `buildHandoffBundle` の中で分ける（別の関数を作らない）。
+- **意味**：全体像の番号は木のビューと同じ付け方（木の深さで `1`、`2.1` …。`scenes` の段が飛んでいても木の深さで数える）。「← いまここ」と兄弟は、同じ名前の枝が 2 つあれば木の並び順で最初の方を指す（`trailTo` と同じ）。置き場は `IssueTree.branchFolder`（Vault の根なら `/`）、索引の場所は `IssueTree.indexPath` で埋める。「返す形」は AI に索引を触らせず、ノートだけを書かせる。
+- **崩れる条件**：本文に `## 返す形` のような同じ見出しがあると、AI が束の区切りを取り違えうる（今は本文をそのまま入れる。product-plan の形のまま）。困ったら本文を区切りで囲む形を product-plan で決める。
