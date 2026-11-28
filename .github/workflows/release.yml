@@ -1,0 +1,44 @@
+# manifest.json の version と同じタグ（例: 1.2.3。v は付けない）を push すると動く。
+# 品質ゲートを通した配布物 3 ファイルに attestation を付けて、GitHub Release に添付する。
+# コミュニティプラグインの一覧と BRAT は、この Release の添付ファイルを読む。
+name: Release
+
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: タグと manifest.json の version が同じか確かめる
+        run: |
+          version="$(node -p "require('./manifest.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match manifest.json version $version"
+            exit 1
+          fi
+      # ここで落ちたら Release は作られない（Obsidian の審査で落ちるものを先に止める）
+      - run: npm run check
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+      - name: GitHub Release を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
