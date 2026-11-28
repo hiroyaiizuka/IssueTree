@@ -4,6 +4,8 @@
 interface E2ECommand {
   id: string
   name: string
+  /** For commands registered with checkCallback: true when the palette would offer it. */
+  checkCallback?(checking: boolean): boolean | void
 }
 
 interface E2EFile {
@@ -30,7 +32,9 @@ interface E2EObsidianApp {
   }
   commands: {
     commands: Record<string, E2ECommand>
+    /** Returns true for a checkCallback command even when the callback declines, so check offered() first. */
     executeCommandById(id: string): boolean
+    findCommand(id: string): E2ECommand | undefined
   }
 }
 

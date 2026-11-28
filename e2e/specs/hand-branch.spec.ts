@@ -28,9 +28,16 @@ function electronClipboard(page: Page, write?: string): Promise<string> {
   }, write)
 }
 
-async function runCommand(page: Page): Promise<boolean> {
+/** Whether the command palette would offer the command for the open note. */
+function offered(page: Page): Promise<boolean> {
+  return page.evaluate((id) => window.app.commands.findCommand(id)?.checkCallback?.(true) === true, COMMAND)
+}
+
+// Right after launch the metadata cache may not have read the index yet, so wait for the command to be offered.
+async function runCommand(page: Page): Promise<void> {
+  await expect.poll(() => offered(page)).toBe(true)
   await page.bringToFront()
-  return page.evaluate((id) => window.app.commands.executeCommandById(id), COMMAND)
+  await page.evaluate((id) => window.app.commands.executeCommandById(id), COMMAND)
 }
 
 function snapshotNotes(vaultDir: string): Record<string, { mtimeMs: number; content: string }> {
@@ -75,7 +82,7 @@ test("a second-level branch puts the whole bundle on the clipboard", async ({ ob
   await openNote(page, `${TREE}/問い - 数字は届くか.md`)
   await electronClipboard(page, SENTINEL)
 
-  expect(await runCommand(page)).toBe(true)
+  await runCommand(page)
 
   await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
   expect(await electronClipboard(page)).toBe(`# 深掘りの依頼：問い - 数字は届くか
@@ -119,7 +126,7 @@ test("a branch at the root of the tree is handed over too", async ({ obsidian })
   await openNote(page, `${TREE}/枝0 何を回すか.md`)
   await electronClipboard(page, SENTINEL)
 
-  expect(await runCommand(page)).toBe(true)
+  await runCommand(page)
 
   await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
   const bundle = await electronClipboard(page)
@@ -136,15 +143,15 @@ test("text typed into the open note before it is saved goes into the bundle", as
   await openNote(page, `${TREE}/告知の実務タスク.md`)
   await electronClipboard(page, SENTINEL)
 
-  const ran = await page.evaluate((id) => {
+  await expect.poll(() => offered(page)).toBe(true)
+  await page.evaluate((id) => {
     const editor = (window.app.workspace as unknown as {
       activeEditor: { editor: { getValue(): string; setValue(text: string): void } } | null
     }).activeEditor?.editor
     if (!editor) throw new Error("no editor for the open note")
     editor.setValue(`${editor.getValue()}\n- 打ったばかりで、まだ保存していない行\n`)
-    return window.app.commands.executeCommandById(id)
+    window.app.commands.executeCommandById(id)
   }, COMMAND)
-  expect(ran).toBe(true)
 
   await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
   expect(await electronClipboard(page)).toContain(
@@ -154,11 +161,15 @@ test("text typed into the open note before it is saved goes into the bundle", as
 
 test("the command is not offered on the index or on notes outside the tree", async ({ obsidian }) => {
   const { page } = obsidian
+  // Once a branch is offered, the metadata cache has read the index.
+  await openNote(page, `${TREE}/詰まりの場所.md`)
+  await expect.poll(() => offered(page)).toBe(true)
   await electronClipboard(page, SENTINEL)
 
   for (const note of [`${TREE}/Index.md`, `${TREE}/メモ 下書き.md`, "Welcome.md", "原稿/Index.md"]) {
     await openNote(page, note)
-    expect(await runCommand(page), note).toBe(false)
+    expect(await offered(page), note).toBe(false)
+    await page.evaluate((id) => window.app.commands.executeCommandById(id), COMMAND)
   }
   expect(await electronClipboard(page)).toBe(SENTINEL)
 })
@@ -171,7 +182,7 @@ test("handing a branch over does not rewrite any note", async ({ obsidian }) => 
   for (const note of [`${TREE}/詰まりの場所.md`, `${TREE}/資料1 調査レポート.md`]) {
     await openNote(page, note)
     await electronClipboard(page, SENTINEL)
-    expect(await runCommand(page)).toBe(true)
+    await runCommand(page)
     await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
   }
   // Give a debounced write, if anything scheduled one, time to land.
