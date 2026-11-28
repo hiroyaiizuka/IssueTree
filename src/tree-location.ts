@@ -1,6 +1,5 @@
 import type { App, TFile } from 'obsidian';
-import { isIssueTreeNote } from './core/issue-tree';
-import type { IssueTree } from './core/issue-tree';
+import { type IssueTree, isIssueTreeNote } from './core/issue-tree';
 import { locateBranch, locateTree, type TreeLocation } from './core/locate-tree';
 import { hasIndexFrontmatter, type IndexReading, readLongformIndex } from './core/longform-index';
 

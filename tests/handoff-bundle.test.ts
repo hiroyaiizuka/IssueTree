@@ -119,6 +119,11 @@ describe('buildHandoffBundle', () => {
 		expect(section(bundle, '返す形')).toContain('索引（`Root.md`）には触らない');
 	});
 
+	it('keeps the indentation of the first line of the body', () => {
+		const bundle = bundleFor(fixture, '読書会の集客/木の全体.md', '\n\n    const x = 1\n\n');
+		expect(section(bundle, 'この枝のノート')).toBe('## この枝のノート\n\n    const x = 1');
+	});
+
 	it('says there are no siblings for an only child', () => {
 		const only = treeOf('t/Index.md', { format: 'scenes', scenes: ['parent', ['child']] });
 		const bundle = bundleFor(only, 't/child.md', 'x');

@@ -27,7 +27,8 @@ export function buildHandoffBundle({ tree, branchPath, noteBody, destination }: 
 	if (!trail || !branch) return null;
 	const parent = trail[trail.length - 2];
 	const siblings = (parent ? parent.children : tree.roots).filter((node) => node !== branch);
-	const body = noteBody.trim();
+	// 先頭の空行と末尾の空白だけを落とす。1 行目の字下げ（コードのブロックなど）は残す。
+	const body = noteBody.replace(/^(?:[ \t]*\n)+/, '').trimEnd();
 
 	return [
 		`# 深掘りの依頼：${branch.name}`,
