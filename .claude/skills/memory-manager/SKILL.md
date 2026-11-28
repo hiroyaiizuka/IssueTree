@@ -1,7 +1,7 @@
 ---
 name: memory-manager
 description: |
-  このプラグインの開発メモリ（Basic Memory のプロジェクト <plugin-id>-memory）を読み書きする。
+  このプラグインの開発メモリ（Basic Memory のプロジェクト issue-tree-memory）を読み書きする。
   作業の記録、ミスの記録（corrections）、教訓の検索の手順。
   「メモリに保存」「作業ログを記録」「教訓を書く」「メモリを検索」等で起動。
 ---
@@ -9,7 +9,7 @@ description: |
 # Memory Manager（開発メモリ）
 
 Mappy の memory-manager を、どのプラグインでも使える形に縮めたもの。
-以下の `{project}` は `<plugin-id>-memory`（AGENTS.md に書いた名前）に読み替える。
+以下の `{project}` は `issue-tree-memory`（AGENTS.md に書いた名前）に読み替える。
 
 `memory/` は `.gitignore` 対象で、worktree の中には無い。**ファイルを開きに行かず、常に `--project {project}` を付けた `bm` CLI で読み書きする。**
 

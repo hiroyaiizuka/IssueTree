@@ -1,7 +1,7 @@
 {
-	"name": "obsidian-plugin-harness",
-	"version": "1.0.0",
-	"description": "Obsidian plugin template with an AI development harness",
+	"name": "issue-tree",
+	"version": "0.1.0",
+	"description": "Build issue trees from your notes to break a problem into questions and answers.",
 	"main": "main.js",
 	"private": true,
 	"scripts": {

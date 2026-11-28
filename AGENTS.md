@@ -1,4 +1,4 @@
-# Harness Starter 開発ハーネス
+# IssueTree 開発ハーネス
 
 <!-- 新しいプラグインを作ったら、題名と「このプラグインで絶対に守ること」を書き換える。ほかは共通。 -->
 
@@ -48,7 +48,7 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 
 ## 開発メモリ
 
-- セッション開始時に `bm tool read-note corrections/lessons --project harness-starter-memory` を読む（ファイルは開きに行かない。`memory/` は git 管理外で worktree には無い）。
+- セッション開始時に `bm tool read-note corrections/lessons --project issue-tree-memory` を読む（ファイルは開きに行かない。`memory/` は git 管理外で worktree には無い）。
 - 終わったら `memory-manager` スキルで残す。ミスはその場で `corrections/inbox` に足す。
 
 ## このプラグインで絶対に守ること

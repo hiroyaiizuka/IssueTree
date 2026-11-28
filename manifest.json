@@ -1,9 +1,9 @@
 {
-	"id": "harness-starter",
-	"name": "Harness Starter",
-	"version": "1.0.0",
+	"id": "issue-tree",
+	"name": "IssueTree",
+	"version": "0.1.0",
 	"minAppVersion": "1.13.0",
-	"description": "Greets you and counts the words you select.",
+	"description": "Build issue trees from your notes to break a problem into questions and answers.",
 	"author": "Hiroya Iizuka",
 	"authorUrl": "https://github.com/hiroyaiizuka",
 	"isDesktopOnly": false
