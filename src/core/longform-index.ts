@@ -75,6 +75,15 @@ export function hasIndexFrontmatter(frontmatter: unknown): boolean {
 	return isRecord(frontmatter) && 'longform' in frontmatter;
 }
 
+/** ノートの frontmatter が変わったときに一覧を直す。索引だった、または索引になったなら true。 */
+export function updateIndexPaths(indexPaths: Set<string>, path: string, frontmatter: unknown): boolean {
+	const wasIndex = indexPaths.has(path);
+	const isIndex = hasIndexFrontmatter(frontmatter);
+	if (isIndex) indexPaths.add(path);
+	else indexPaths.delete(path);
+	return wasIndex || isIndex;
+}
+
 export function parentFolder(path: string): string {
 	const slash = path.lastIndexOf('/');
 	return slash === -1 ? '' : path.slice(0, slash);

@@ -12,15 +12,6 @@ export function findIndexPaths(app: App): Set<string> {
 	);
 }
 
-/** ノートの frontmatter が変わったときに一覧を直す。索引だった、または索引になったなら true。 */
-export function updateIndexPaths(indexPaths: Set<string>, path: string, frontmatter: unknown): boolean {
-	const wasIndex = indexPaths.has(path);
-	const isIndex = hasIndexFrontmatter(frontmatter);
-	if (isIndex) indexPaths.add(path);
-	else indexPaths.delete(path);
-	return wasIndex || isIndex;
-}
-
 /** 開いているノートが属する木を、metadata cache から読んで探す。読むだけで、ファイルは書き換えない。 */
 export function locateOpenNote(app: App, file: TFile | null, indexPaths: Iterable<string>): TreeLocation {
 	const readings = [...indexPaths].flatMap((path): IndexReading[] => {

@@ -2,16 +2,14 @@ import { type App, ItemView, Keymap, Notice, type PaneType, type TFile, TFolder 
 import type { IssueTreeNode } from './core/issue-tree';
 import type { TreeLocation } from './core/locate-tree';
 import { t } from './strings';
-import { findIndexPaths, locateOpenNote, updateIndexPaths } from './tree-location';
+import { updateIndexPaths } from './core/longform-index';
+import { findIndexPaths, locateOpenNote } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
 
 /** 木のパネルを右のサイドバーに開く（既にあればそれを前に出す）。 */
 export async function revealTreeView(app: App): Promise<void> {
-	const leaf = app.workspace.getLeavesOfType(TREE_VIEW_TYPE)[0] ?? app.workspace.getRightLeaf(false);
-	if (!leaf) return;
-	await leaf.setViewState({ type: TREE_VIEW_TYPE, active: true });
-	await app.workspace.revealLeaf(leaf);
+	await app.workspace.ensureSideLeaf(TREE_VIEW_TYPE, 'right', { active: true, reveal: true });
 }
 
 /** 開いているノートの木を出すサイドパネル。読むだけで、ファイルは書き換えない。 */
@@ -40,8 +38,9 @@ export class TreeView extends ItemView {
 			if (event.button === 1) this.onLinkClick(event, 'tab');
 		});
 
+		// file-open は埋め込みのノートでも来るので、開いているノートは workspace に聞く。
 		this.registerEvent(workspace.on('file-open', (file) => {
-			this.file = file;
+			this.file = workspace.getActiveFile() ?? file;
 			this.refresh();
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
@@ -55,7 +54,6 @@ export class TreeView extends ItemView {
 			this.indexPaths = findIndexPaths(this.app);
 			this.refresh();
 		};
-		this.registerEvent(vault.on('create', () => this.refresh()));
 		this.registerEvent(vault.on('rename', (file, oldPath) => {
 			if (file instanceof TFolder) return rescan();
 			if (this.indexPaths.delete(oldPath)) this.indexPaths.add(file.path);
@@ -70,14 +68,16 @@ export class TreeView extends ItemView {
 
 		this.file = workspace.getActiveFile();
 		rescan();
-		// 起動時にパネルが復元されると、ノートより先に開くことがある。
-		if (!workspace.layoutReady) {
-			workspace.onLayoutReady(() => {
-				if (this.leaf.view !== this) return;
-				this.file ??= workspace.getActiveFile();
-				rescan();
-			});
-		}
+		// 起動時にパネルが復元されると、ノートより先に開くことがある。create は Vault を読み込む間
+		// 既にあるファイルごとにも来るので、レイアウトが整ってから受ける。
+		const wasReady = workspace.layoutReady;
+		workspace.onLayoutReady(() => {
+			if (this.leaf.view !== this) return;
+			this.registerEvent(vault.on('create', () => this.refresh()));
+			if (wasReady) return;
+			this.file ??= workspace.getActiveFile();
+			rescan();
+		});
 	}
 
 	private refresh(): void {

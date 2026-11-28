@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type IssueTreeNode, trailTo } from '../src/core/issue-tree';
-import { arraysToIndentedScenes, readLongformIndex } from '../src/core/longform-index';
+import { arraysToIndentedScenes, readLongformIndex, updateIndexPaths } from '../src/core/longform-index';
 
 // 名前と子だけを見る形に縮める。
 function shape(nodes: IssueTreeNode[]): unknown[] {
@@ -134,5 +134,21 @@ describe('trailTo', () => {
 
 	it('returns null for a note outside the tree', () => {
 		expect(trailTo(tree.roots, 'z.md')).toBeNull();
+	});
+});
+
+describe('updateIndexPaths', () => {
+	it('adds a note that gains longform, drops one that loses it, and reports both', () => {
+		const paths = new Set(['old/Index.md']);
+		expect(updateIndexPaths(paths, 'new/Index.md', { longform: { format: 'scenes' } })).toBe(true);
+		expect(updateIndexPaths(paths, 'old/Index.md', { type: 'issue-tree' })).toBe(true);
+		expect([...paths]).toEqual(['new/Index.md']);
+	});
+
+	it('reports false for a note that was never an index', () => {
+		const paths = new Set<string>();
+		expect(updateIndexPaths(paths, 'a.md', { type: 'issue-tree' })).toBe(false);
+		expect(updateIndexPaths(paths, 'b.md', undefined)).toBe(false);
+		expect(paths.size).toBe(0);
 	});
 });
