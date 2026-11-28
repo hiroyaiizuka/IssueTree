@@ -31,7 +31,7 @@
 
 ## リリース手順
 
-1. `npm version patch`（`manifest.json` と `versions.json` も上がる）。
+1. `npm version patch`（`manifest.json` と `versions.json` も上がる）。`docs/product-plan.md` のマイルストーンで次の版が minor なら `npm version minor`。最初のリリース（`0.1.0`）だけは打たずに、今の版のまま 2 へ進む。
 2. main に入ったら、`manifest.json` の version と同じタグ（`v` なし）を push する。
 3. `.github/workflows/release.yml` が `npm run check` を通してから、attestation 付きで GitHub Release を作る。
 4. 初回だけ、コミュニティプラグインへの提出は本人が行う。
