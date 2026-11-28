@@ -1,16 +1,7 @@
 import type { App, TFile } from 'obsidian';
-import { type IssueTree, type IssueTreeNode, trailTo } from './core/issue-tree';
-import { hasIndexFrontmatter, type IndexReading, parentFolder, readLongformIndex } from './core/longform-index';
-
-/**
- * パネルに出すもの。木を出すときは、根から開いているノートの枝までの道（trail）も持つ。
- * 索引そのものや木に載っていないノートでは trail は空。
- */
-export type TreeLocation
-	= | { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[]; inTree: boolean }
-		| { kind: 'single-note' }
-		| { kind: 'no-tree' }
-		| { kind: 'no-file' };
+import { isIssueTreeNote } from './core/issue-tree';
+import { locateTree, type TreeLocation } from './core/locate-tree';
+import { hasIndexFrontmatter, type IndexReading, readLongformIndex } from './core/longform-index';
 
 /** 索引のノートのパス。イベントのたびに全ノートを読まないために持ち回る。 */
 export function findIndexPaths(app: App): Set<string> {
@@ -21,43 +12,25 @@ export function findIndexPaths(app: App): Set<string> {
 	);
 }
 
-/**
- * 開いているノートが属する木を探す。読むだけで、ファイルは書き換えない。
- * 1. 索引そのもの、または木の枝として載っているノート → その木。
- * 2. 1 枚のノートのプロジェクトの索引 → 木として扱わない。
- * 3. 木の枝のフォルダにあるが木に載っていない Markdown ノート → その木（強調なし）。
- * 複数の木が当てはまるときは、索引のパスの順で最初のもの。
- */
-export function locateTree(app: App, file: TFile | null, indexPaths: Iterable<string>): TreeLocation {
-	if (!file) return { kind: 'no-file' };
-	const readings = readIndexes(app, indexPaths);
-	const trees = readings.flatMap((reading) => (reading.kind === 'tree' ? [reading.tree] : []));
-
-	for (const tree of trees) {
-		if (tree.indexPath === file.path) return { kind: 'tree', tree, trail: [], inTree: true };
-		const trail = trailTo(tree.roots, file.path);
-		if (trail) return { kind: 'tree', tree, trail, inTree: true };
-	}
-
-	if (readings.some((reading) => reading.kind === 'single-note' && reading.indexPath === file.path)) {
-		return { kind: 'single-note' };
-	}
-
-	if (file.extension === 'md') {
-		const folder = parentFolder(file.path);
-		const neighbour = trees.find((tree) => tree.branchFolder === folder);
-		if (neighbour) return { kind: 'tree', tree: neighbour, trail: [], inTree: false };
-	}
-
-	return { kind: 'no-tree' };
+/** ノートの frontmatter が変わったときに一覧を直す。索引だった、または索引になったなら true。 */
+export function updateIndexPaths(indexPaths: Set<string>, path: string, frontmatter: unknown): boolean {
+	const wasIndex = indexPaths.has(path);
+	const isIndex = hasIndexFrontmatter(frontmatter);
+	if (isIndex) indexPaths.add(path);
+	else indexPaths.delete(path);
+	return wasIndex || isIndex;
 }
 
-function readIndexes(app: App, indexPaths: Iterable<string>): IndexReading[] {
-	return [...indexPaths]
-		.sort((a, b) => a.localeCompare(b))
-		.flatMap((path) => {
-			const file = app.vault.getFileByPath(path);
-			const reading = file && readLongformIndex(path, app.metadataCache.getFileCache(file)?.frontmatter);
-			return reading ? [reading] : [];
-		});
+/** 開いているノートが属する木を、metadata cache から読んで探す。読むだけで、ファイルは書き換えない。 */
+export function locateOpenNote(app: App, file: TFile | null, indexPaths: Iterable<string>): TreeLocation {
+	const readings = [...indexPaths].flatMap((path): IndexReading[] => {
+		const index = app.vault.getFileByPath(path);
+		const reading = index && readLongformIndex(path, app.metadataCache.getFileCache(index)?.frontmatter);
+		return reading ? [reading] : [];
+	});
+	const note = file && {
+		path: file.path,
+		issueTreeNote: file.extension === 'md' && isIssueTreeNote(app.metadataCache.getFileCache(file)?.frontmatter),
+	};
+	return locateTree(readings, note);
 }

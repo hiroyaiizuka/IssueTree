@@ -1,8 +1,8 @@
-import { type App, ItemView, Keymap, Notice, type PaneType, type TFile } from 'obsidian';
+import { type App, ItemView, Keymap, Notice, type PaneType, type TFile, TFolder } from 'obsidian';
 import type { IssueTreeNode } from './core/issue-tree';
+import type { TreeLocation } from './core/locate-tree';
 import { t } from './strings';
-import { hasIndexFrontmatter } from './core/longform-index';
-import { findIndexPaths, locateTree, type TreeLocation } from './tree-location';
+import { findIndexPaths, locateOpenNote, updateIndexPaths } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
 
@@ -45,32 +45,43 @@ export class TreeView extends ItemView {
 			this.refresh();
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
-			const wasIndex = this.indexPaths.has(file.path);
-			const isIndex = hasIndexFrontmatter(cache.frontmatter);
-			if (isIndex) this.indexPaths.add(file.path);
-			else this.indexPaths.delete(file.path);
-			if (wasIndex || isIndex) this.refresh();
+			const touchedIndex = updateIndexPaths(this.indexPaths, file.path, cache.frontmatter);
+			if (touchedIndex || file === this.file) this.refresh();
 		}));
+		// フォルダごとの改名・削除だけ全体を読み直す。ファイル 1 つなら一覧を差し替えるだけにする
+		// （起動時や同期では create が大量に来るため）。
 		const rescan = () => {
 			if (this.file && !vault.getFileByPath(this.file.path)) this.file = null;
 			this.indexPaths = findIndexPaths(this.app);
 			this.refresh();
 		};
-		this.registerEvent(vault.on('create', rescan));
-		this.registerEvent(vault.on('rename', rescan));
-		this.registerEvent(vault.on('delete', rescan));
+		this.registerEvent(vault.on('create', () => this.refresh()));
+		this.registerEvent(vault.on('rename', (file, oldPath) => {
+			if (file instanceof TFolder) return rescan();
+			if (this.indexPaths.delete(oldPath)) this.indexPaths.add(file.path);
+			this.refresh();
+		}));
+		this.registerEvent(vault.on('delete', (file) => {
+			if (file instanceof TFolder) return rescan();
+			this.indexPaths.delete(file.path);
+			if (file === this.file) this.file = null;
+			this.refresh();
+		}));
 
 		this.file = workspace.getActiveFile();
 		rescan();
 		// 起動時にパネルが復元されると、ノートより先に開くことがある。
-		workspace.onLayoutReady(() => {
-			this.file ??= workspace.getActiveFile();
-			rescan();
-		});
+		if (!workspace.layoutReady) {
+			workspace.onLayoutReady(() => {
+				if (this.leaf.view !== this) return;
+				this.file ??= workspace.getActiveFile();
+				rescan();
+			});
+		}
 	}
 
 	private refresh(): void {
-		const location = locateTree(this.app, this.file, this.indexPaths);
+		const location = locateOpenNote(this.app, this.file, this.indexPaths);
 		const missing = location.kind === 'tree' ? this.missingPaths(location.tree.roots) : [];
 		// 同じ中身なら描き直さない（スクロールの位置を保つ）。
 		const key = JSON.stringify([location, missing]);

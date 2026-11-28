@@ -6,10 +6,11 @@
 src/
 ├─ main.ts              登録とライフサイクルだけ（ビューとコマンド open-tree）
 ├─ tree-view.ts         木のサイドパネル（ItemView）。IssueTree の木の型だけを見る
-├─ tree-location.ts     開いているノートが属する木を、索引のノートの一覧から探す（読むだけ）
+├─ tree-location.ts     索引のノートの一覧を持ち、metadata cache から読んで木を探す（読むだけ）
 ├─ strings.ts           画面の文言（英語と日本語）
 └─ core/                Obsidian に依存しない処理（単体テストの主な対象）
    ├─ issue-tree.ts     IssueTree 自身の木の型（IssueTreeNode・IssueTree）と、根からの道（trailTo）
+   ├─ locate-tree.ts    開いているノートが属する木を選ぶ（locateTree）
    └─ longform-index.ts Longform の索引の frontmatter → IssueTree の木（readLongformIndex）
 ```
 
@@ -39,6 +40,6 @@ src/
 - **やったこと**：木のビュー（`open-tree`）は、Longform の `Index.md` の `longform.scenes` を木として読む。上の「木の保存形式」の推奨（案 A）を仮に置いて実装した。オーナーの確認はまだ取れていない（`docs/product-plan.md` の未確認 1）。
 - **閉じ方**：Longform を知っているのは `src/core/longform-index.ts` の `readLongformIndex`（frontmatter → `IssueTree`）だけ。ビュー（`tree-view.ts`）は `IssueTree`・`IssueTreeNode`（名前・パス・子）だけを受け取り、`longform` も `scenes` も知らない。答えが「独自の形」なら、`readLongformIndex` を同じ戻り値の関数に差し替え、`tree-location.ts` の呼び出しを付け替えればよい。
 - **意味**：`scenes` の入れ子 → 段つきの列は Longform の `arraysToIndentedScenes` と同じ。段つきの列 → 木は「前にあって段が小さい最後の要素」を親とする（段が飛ぶ形も受け付ける）。枝のパスは Longform と同じく `<索引のフォルダ>/<sceneFolder>/<名前>.md`。
-- **木の見つけ方**（未確認 11 の推奨「今開いているノートの木を出す」）：Vault の Markdown ノートの frontmatter から索引を集め、(1) 開いているノートが索引そのもの、または枝として載っている木、(2) `format: single` の索引なら「木として扱わない」と出す、(3) 載っていないが枝のフォルダにあるノートなら、その木を強調なしで出す、の順に決める。複数の木が当てはまるときは索引のパスの順で最初のもの。
-- **読むだけ**：ビューはファイルを書かない。索引のノート（frontmatter に `longform:` を持つノート）の一覧を持ち、metadata cache の `changed` が索引のノートに来たときと、Vault の `create`・`rename`・`delete` のときに読み直す。中身が同じなら描き直さない。
-- **崩れる条件**：オーナーの答えが案 A 以外のとき（上のとおり差し替える）。ファイルの作成・改名・削除が多い Vault で、そのたびの全ノートの走査が重くなったとき。
+- **木の見つけ方**（未確認 11 の推奨「今開いているノートの木を出す」）：Vault の Markdown ノートの frontmatter から索引を集め、(1) 開いているノートが索引そのもの、または枝として載っている木、(2) `format: single` の索引なら「木として扱わない」と出す、(3) 載っていないが枝のフォルダにある `type: issue-tree` のノートなら、その木を強調なしで出す（ほかのノートは「木に入っていない」とする。Vault の根に索引があっても、根のノートがみな木に見えないように）、の順に決める。複数の木が当てはまるときは索引のパスの順で最初のもの。
+- **読むだけ**：ビューはファイルを書かない。索引のノート（frontmatter に `longform:` を持つノート）の一覧を持ち、metadata cache の `changed` が索引のノートに来たときと、開いているノートの frontmatter が変わったとき、Vault の `create`・`rename`・`delete` のときに読み直す。全ノートを読み直すのは、パネルを開いたときと、フォルダごとの改名・削除のときだけ。中身が同じなら描き直さない。
+- **崩れる条件**：オーナーの答えが案 A 以外のとき（上のとおり差し替える）。索引のノートがとても多く、ノートを切り替えるたびに全部の索引を読むのが重くなったとき（そのときは読んだ木を持ち回る）。

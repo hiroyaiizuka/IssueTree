@@ -15,6 +15,12 @@ export interface IssueTree {
 	roots: IssueTreeNode[];
 }
 
+/** 枝のノート（frontmatter が `type: issue-tree`）か。 */
+export function isIssueTreeNote(frontmatter: unknown): boolean {
+	return typeof frontmatter === 'object' && frontmatter !== null
+		&& (frontmatter as Record<string, unknown>).type === 'issue-tree';
+}
+
 /**
  * 根からそのパスの枝までの道。木の並び順で最初に見つかった枝を使う。
  * 見つからなければ null。

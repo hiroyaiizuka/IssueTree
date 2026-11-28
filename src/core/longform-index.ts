@@ -92,7 +92,7 @@ function joinVaultPath(...parts: string[]): string {
 		.replace(/[\u00A0\u202F]/g, ' ')
 		.normalize('NFC')
 		.split('/')
-		.filter((segment) => segment !== '' && segment !== '.')
+		.filter((segment) => segment !== '')
 		.join('/');
 }
 

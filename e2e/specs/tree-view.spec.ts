@@ -163,3 +163,14 @@ test("a single-note project and a note outside any tree are not shown as trees",
   await expect(panel(page).locator(".issue-tree-message")).toContainText("format: scenes")
   await expect(panel(page).locator(".issue-tree-branch-self")).toHaveCount(0)
 })
+
+test("an issue-tree note in the tree's folder but not in scenes shows the tree without a highlight", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, `${TREE}/メモ 下書き.md`)
+  await openTree(page)
+
+  await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
+  await expect.poll(() => activeBranch(page)).toEqual([])
+  await expect.poll(() => crumbs(page)).toEqual([TREE])
+  await expect(panel(page).locator(".issue-tree-message")).toContainText("not in the tree")
+})

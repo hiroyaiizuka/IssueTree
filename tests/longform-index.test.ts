@@ -93,7 +93,8 @@ describe('readLongformIndex', () => {
 		expect(at('Index.md', undefined)).toBe('x.md');
 		expect(at('p/Index.md', 'scenes')).toBe('p/scenes/x.md');
 		expect(at('p/Index.md', '/scenes/')).toBe('p/scenes/x.md');
-		expect(at('p/Index.md', './')).toBe('p/x.md');
+		// Obsidian の normalizePath と同じく '.' は畳まない（Longform もそのパスで探す）。
+		expect(at('p/Index.md', './')).toBe('p/./x.md');
 	});
 
 	it('falls back to the index name when there is no title', () => {
