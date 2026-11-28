@@ -1,7 +1,8 @@
 import { type App, ItemView, Keymap, Notice, type PaneType, type TFile } from 'obsidian';
 import type { IssueTreeNode } from './core/issue-tree';
 import { t } from './strings';
-import { findIndexPaths, hasIndexFrontmatter, locateTree, type TreeLocation } from './tree-location';
+import { hasIndexFrontmatter } from './core/longform-index';
+import { findIndexPaths, locateTree, type TreeLocation } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
 

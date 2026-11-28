@@ -70,6 +70,11 @@ export function readLongformIndex(indexPath: string, frontmatter: unknown): Inde
 	return { kind: 'tree', tree: { title, indexPath, branchFolder, roots } };
 }
 
+/** 索引のノートかもしれない（`longform:` を持つ）。中身が木かどうかは readLongformIndex で決める。 */
+export function hasIndexFrontmatter(frontmatter: unknown): boolean {
+	return isRecord(frontmatter) && 'longform' in frontmatter;
+}
+
 export function parentFolder(path: string): string {
 	const slash = path.lastIndexOf('/');
 	return slash === -1 ? '' : path.slice(0, slash);

@@ -1,6 +1,6 @@
 import type { App, TFile } from 'obsidian';
 import { type IssueTree, type IssueTreeNode, trailTo } from './core/issue-tree';
-import { type IndexReading, parentFolder, readLongformIndex } from './core/longform-index';
+import { hasIndexFrontmatter, type IndexReading, parentFolder, readLongformIndex } from './core/longform-index';
 
 /**
  * パネルに出すもの。木を出すときは、根から開いているノートの枝までの道（trail）も持つ。
@@ -12,17 +12,13 @@ export type TreeLocation
 		| { kind: 'no-tree' }
 		| { kind: 'no-file' };
 
-/** frontmatter に `longform:` を持つノートのパス。イベントのたびに全ノートを読まないために持ち回る。 */
+/** 索引のノートのパス。イベントのたびに全ノートを読まないために持ち回る。 */
 export function findIndexPaths(app: App): Set<string> {
 	return new Set(
 		app.vault.getMarkdownFiles()
 			.filter((file) => hasIndexFrontmatter(app.metadataCache.getFileCache(file)?.frontmatter))
 			.map((file) => file.path),
 	);
-}
-
-export function hasIndexFrontmatter(frontmatter: unknown): boolean {
-	return typeof frontmatter === 'object' && frontmatter !== null && 'longform' in frontmatter;
 }
 
 /**
