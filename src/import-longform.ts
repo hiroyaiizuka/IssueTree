@@ -185,7 +185,10 @@ class ImportModal extends Modal {
 		if (this.running) return;
 		// プレビューの後に Vault が変わっていれば、新しい中身で見せ直す。続きか新しくかも決め直す（利用者が選んだ「新しく」は保つ）。
 		this.input = this.readInput();
-		if (this.choice.kind === 'continue') this.choice = chooseRoot(this.input);
+		// 続きの根がプレビューの後に消えていたら、決め直す。
+		if (this.choice.kind === 'continue' && this.choice.existingPath !== null && !this.input.isRoot(this.choice.existingPath)) {
+			this.choice = chooseRoot(this.input);
+		}
 		const plan = this.plan();
 		if (JSON.stringify(plan) !== this.shownPlan) {
 			new Notice(t.importChanged);
@@ -193,6 +196,11 @@ class ImportModal extends Modal {
 			return;
 		}
 		if (!plan.canImport) return;
+		if (plan.createRoot && this.app.vault.getAbstractFileByPath(plan.rootPath) && !this.input.isRoot(plan.rootPath)) {
+			// 根の場所に根でないノートがある。ノートを書く前に止める。
+			new Notice(t.importRootTaken(plan.rootPath));
+			return;
+		}
 		this.running = true;
 		const { vault, fileManager } = this.app;
 		let written = 0;
@@ -240,8 +248,10 @@ class ImportModal extends Modal {
 			new Notice(t.importFailed);
 			this.running = false;
 			this.input = this.readInput();
-			// 書いたノートは [[根の名前]] を持つので、もう一度押せば続きとして根を作る。
-			this.choice = chooseRoot(this.input);
+			// 書いたノートは [[根の名前]] を持つので、続きとして見せ直す（cache の追いつきを待たない）。もう一度押せば根を作る。
+			if (this.choice.kind === 'new') {
+				this.choice = { kind: 'continue', name: plan.rootName, link: `[[${plan.rootName}]]`, existingPath: null };
+			}
 			this.renderPreview();
 			return;
 		}

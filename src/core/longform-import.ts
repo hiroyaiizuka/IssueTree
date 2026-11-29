@@ -114,7 +114,8 @@ export function chooseRoot(input: ImportInput): RootChoice {
 
 	// 取り込みは scenes の順に書くので、止まった取り込みでも、最初に書くノート（手で付けた解ける親を持つノートは書かないので
 	// 飛ばす）は書けている。その parent が解けないフォルダ無しのリンク T で、ほかの解けないリンクもみな T なら続き。
-	const first = kept.map((path) => notes.get(path)?.parent).find((parent) => !parent || parent.resolvedPath === null);
+	// リンクでない親（手で書いた文字列）は取り込みが書かないので、手で付けた親と同じく飛ばす。
+	const first = kept.map((path) => notes.get(path)?.parent).find((parent) => !parent || (parent.link !== null && parent.resolvedPath === null));
 	const unresolved = links.filter(({ resolvedPath }) => resolvedPath === null);
 	if (first?.link && !first.link.includes('/') && unresolved.every(({ link }) => nameKey(link) === nameKey(first.link!))) {
 		return { kind: 'continue', name: noteName(first.link), link: `[[${first.link}]]`, existingPath: null };
@@ -168,7 +169,10 @@ export function planImport(input: ImportInput, choice: RootChoice, typedName?: s
 			parent = parents[parent] ?? null;
 		}
 		const parentPath = parent === null ? null : paths[parent]!;
-		const link = parentPath === null ? rootLink : shortestLink(parentPath, paths[i]!, vault);
+		// 既にある根には、書くノートから一意に解けるリンクを書く（前の取り込みのノートの書き方を写さない）。
+		const link = parentPath !== null
+			? shortestLink(parentPath, paths[i]!, vault)
+			: createRoot ? rootLink : shortestLink(rootPath, paths[i]!, vault);
 		const key = parentPath ?? rootPath;
 		const order = ((childCount.get(key) ?? 0) + 1) * 10;
 		childCount.set(key, order / 10);

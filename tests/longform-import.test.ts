@@ -126,6 +126,13 @@ describe('chooseRoot', () => {
 		expect(plan.writes.find((write) => write.name === '詰まり')).toMatchObject({ parent: '[[読書会の集客]]', reattachedFrom: '枝0' });
 	});
 
+	it('passes over a first note whose parent is plain text when it looks for a stopped import', () => {
+		const notes = ownerNotes();
+		notes.木の全体 = { ...plain, parent: { link: null, resolvedPath: null } };
+		notes.枝0 = { ...plain, parent: { link: 'MyRoot', resolvedPath: null } };
+		expect(chooseRoot(inputOf(OWNER_SCENES, notes))).toMatchObject({ kind: 'continue', name: 'MyRoot' });
+	});
+
 	it('does not continue from an unresolved link with a folder, which no import writes', () => {
 		const notes = ownerNotes();
 		notes.木の全体 = { ...plain, parent: { link: 'sub/Root', resolvedPath: null } };
