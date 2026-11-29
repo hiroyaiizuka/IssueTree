@@ -4,26 +4,32 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { type Browser, type Page, chromium } from "@playwright/test"
+import { buildLaunchSpec, samePath } from "./launch-spec"
 import { PLUGIN_ID, REPO_ROOT, pluginArtifactsDir } from "./paths"
 
 export type ObsidianLanguage = "en" | "ja"
 
 export interface LaunchOptions {
-  /** Throwaway directory that receives the config dir and the vault. */
+  /** Throwaway directory that receives the vault. The config dir lives in `home`. */
   workDir: string
   language: ObsidianLanguage
   obsidianExecutable: string
   ldLibraryPath: string
   /**
    * A home folder for Obsidian (and every CLI it spawns) other than the
-   * user's, so a test never reads or writes the real ~/.claude and the like.
+   * user's, so a test never touches the real ~/.obsidian-cli.sock, ~/.claude
+   * and the like. Required; see launch-spec.ts.
    */
-  home?: string
+  home: string
 }
 
 export interface ObsidianSession {
   page: Page
   vaultDir: string
+  /** The home folder Obsidian runs with. */
+  home: string
+  /** Date.now() just before Obsidian was spawned. */
+  launchedAt: number
   /** Console errors and uncaught page errors seen since the plugin loaded. */
   errors: string[]
   /** Every console line, for attaching to a failed test. */
@@ -52,10 +58,10 @@ function freePort(): Promise<number> {
   })
 }
 
-function prepareDirectories(workDir: string): { configDir: string; vaultDir: string } {
-  const configDir = path.join(workDir, "config")
+function prepareDirectories(workDir: string, configDir: string): string {
   const vaultDir = path.join(workDir, "vault")
   fs.rmSync(workDir, { recursive: true, force: true })
+  fs.rmSync(configDir, { recursive: true, force: true })
   fs.mkdirSync(configDir, { recursive: true })
   fs.cpSync(VAULT_TEMPLATE, vaultDir, { recursive: true })
 
@@ -82,7 +88,7 @@ function prepareDirectories(workDir: string): { configDir: string; vaultDir: str
       vaults: { [VAULT_ID]: { path: vaultDir, ts: Date.now(), open: true } },
     }),
   )
-  return { configDir, vaultDir }
+  return vaultDir
 }
 
 // Kill the whole process group: Obsidian forks GPU and renderer helpers, and a
@@ -99,19 +105,6 @@ function killGroup(child: ChildProcess): void {
   } catch {
     // Already gone.
   }
-}
-
-// macOS reports /private/tmp for /tmp, and Windows paths differ in case.
-function samePath(left: string, right: string): boolean {
-  const real = (p: string) => {
-    try {
-      return fs.realpathSync(p)
-    } catch {
-      return path.resolve(p)
-    }
-  }
-  const [a, b] = [real(left), real(right)]
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 async function connect(port: number): Promise<Browser> {
@@ -152,7 +145,8 @@ async function findVaultWindow(browser: Browser, vaultDir: string): Promise<Page
 /**
  * Fonts installed for the user only (Linux: ~/.local/share/fonts, ~/.fonts)
  * are found through the home folder, so a home of Obsidian's own loses them
- * and Japanese text turns into boxes. Link them in.
+ * and Japanese text turns into boxes. Link them in. This only reads the real
+ * home: the links are made inside the test's home.
  */
 function linkUserFonts(home: string): void {
   if (process.platform !== "linux") return
@@ -166,28 +160,31 @@ function linkUserFonts(home: string): void {
 }
 
 export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSession> {
-  const { configDir, vaultDir } = prepareDirectories(options.workDir)
-  if (options.home) linkUserFonts(options.home)
   const port = await freePort()
+  // Built (or refused) before anything is written or started.
+  const spec = buildLaunchSpec({
+    home: options.home,
+    port,
+    ldLibraryPath: options.ldLibraryPath,
+    baseEnv: process.env,
+  })
+  const vaultDir = prepareDirectories(options.workDir, spec.userDataDir)
+  linkUserFonts(options.home)
 
-  const child = spawn(
-    options.obsidianExecutable,
-    ["--no-sandbox", "--use-mock-keychain", `--user-data-dir=${configDir}`, `--remote-debugging-port=${port}`],
-    {
-      detached: true,
-      stdio: "ignore",
-      env: {
-        ...process.env,
-        LD_LIBRARY_PATH: options.ldLibraryPath,
-        ...(options.home ? { HOME: options.home, USERPROFILE: options.home } : {}),
-      },
-    },
-  )
+  const launchedAt = Date.now()
+  const child = spawn(options.obsidianExecutable, spec.args, {
+    detached: true,
+    stdio: "ignore",
+    env: spec.env,
+  })
   const onExit = () => killGroup(child)
   process.once("exit", onExit)
 
   let browser: Browser | undefined
+  let closed = false
   const close = async () => {
+    if (closed) return
+    closed = true
     await browser?.close().catch(() => undefined)
     killGroup(child)
     process.removeListener("exit", onExit)
@@ -238,7 +235,7 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
         )
       })
 
-    return { page, vaultDir, errors, consoleLines, close }
+    return { page, vaultDir, home: options.home, launchedAt, errors, consoleLines, close }
   } catch (error) {
     await close()
     throw error

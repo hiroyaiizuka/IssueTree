@@ -64,3 +64,4 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 - 枝ノートの frontmatter のキー・設定キー・コマンド ID を勝手に増やさない。増やすときは `docs/requirements.md` で決め、本人に確かめてから。
 - ネットワーク通信・API キー・費用：MVP はプラグイン自身は通信せず、API キーも持たない。手元の `claude` を起動する機能は、起動のたびに何を渡しどこに書くかを見せて押してもらう（明示の opt-in）。B の `claude` には Web の読み取り（WebSearch・WebFetch）を許す（本人決定 2026-11-28。Vault の中身が外に出うる危険は本人が受け入れた）。許すのは読み取りだけで、`mcp__*`・`Bash` は禁じる。LLM の API を直接呼ぶ機能は、設定で opt-in、鍵は設定に置きログやノートに書かない、費用の目安を見せる。細かい仕様は `docs/architecture.md` の「Claude Code に頼む（B）の仕様」。
 - `isDesktopOnly` は `false`。Node を使う機能（`child_process` など）は `Platform.isDesktopApp` の分岐の中だけで登録し、`require` もその中で呼ぶ。モバイルでは隠す。
+- オーナーの Obsidian（CLI のソケット `~/.obsidian-cli.sock`・画面・Vault・設定）に触れない。手元で実機を起動するのは専用 HOME と専用 user-data-dir だけで、既定では手元で起動せず CI で確かめる（`e2e/obsidian/launch-spec.ts` が拒否する）。
