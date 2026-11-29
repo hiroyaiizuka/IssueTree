@@ -261,13 +261,14 @@ class ImportModal extends Modal {
 	private renderFinished(branchCount: number, left: string[], rootProblem: string | null): void {
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createDiv({ cls: 'issue-tree-import-finished', text: branchCount > 0 ? t.importFinished(branchCount) : t.importNothing });
-		if (rootProblem !== null) contentEl.createEl('p', { cls: 'issue-tree-import-problem', text: rootProblem });
+		// 根を作れなかったときは「取り込みました」と言わない。
+		const summary = rootProblem ?? (branchCount > 0 ? t.importFinished(branchCount) : t.importNothing);
+		contentEl.createDiv({ cls: rootProblem === null ? 'issue-tree-import-finished' : 'issue-tree-import-problem', text: summary });
 		if (left.length > 0) {
 			contentEl.createEl('p', { cls: 'issue-tree-import-problem', text: t.importLeft(left.join('、')) });
 		}
 		new Setting(contentEl).addButton((button) => button.setButtonText(t.close).setCta().onClick(() => this.close()));
-		new Notice(t.importFinished(branchCount));
+		new Notice(summary);
 	}
 }
 
