@@ -40,11 +40,6 @@ export default defineConfig(
 	},
 	...obsidianmd.configs.recommended,
 	{
-		// Tests the E2E launcher, which runs in Node and never ships to mobile.
-		files: ['tests/e2e-launch-spec.test.ts'],
-		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
-	},
-	{
 		files: ['src/**/*.ts', 'tests/**/*.ts'],
 		...stylistic.configs.customize({
 			indent: 'tab',

@@ -4,7 +4,7 @@ import path from "node:path"
 
 /**
  * The command line and environment the suite starts Obsidian with, kept free
- * of side effects so tests/e2e-launch-spec.test.ts can pin them down.
+ * of side effects so e2e/obsidian/launch-spec.test.ts can pin them down.
  *
  * Why this is strict: an E2E Obsidian that ran with the real HOME recreated
  * the owner's ~/.obsidian-cli.sock on every start and took it away on exit,
@@ -18,10 +18,18 @@ export const ALLOW_LOCAL_DISPLAY_ENV = "PLUGIN_E2E_ALLOW_LOCAL_DISPLAY"
 
 /**
  * Inherited variables that would lead the test Obsidian, or a CLI it spawns,
- * back to the owner's session: the desktop keyring over D-Bus, and Claude
- * Code's config dir.
+ * back to the owner's session or credentials: the keyring, the ssh agent,
+ * Claude Code's config and keys, and Windows' other spelling of the home.
  */
-const DROPPED_ENV = ["DBUS_SESSION_BUS_ADDRESS", "CLAUDE_CONFIG_DIR"]
+const DROPPED_ENV = [
+  "GNOME_KEYRING_CONTROL",
+  "SSH_AUTH_SOCK",
+  "CLAUDE_CONFIG_DIR",
+  "ANTHROPIC_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "HOMEDRIVE",
+  "HOMEPATH",
+]
 
 export interface LaunchSpecInput {
   /** The test's own home folder. Required: there is no "use the real HOME". */
@@ -30,8 +38,8 @@ export interface LaunchSpecInput {
   ldLibraryPath: string
   baseEnv: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
-  /** The real home folder, for refusing it. */
-  realHome?: string
+  /** The real home folders ($HOME and the passwd entry), for refusing them. */
+  realHomes?: string[]
 }
 
 export interface LaunchSpec {
@@ -57,7 +65,7 @@ export function samePath(left: string, right: string, platform: NodeJS.Platform 
 /** True when `child` is strictly below `parent`. */
 export function isInside(child: string, parent: string): boolean {
   const relative = path.relative(parent, child)
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+  return relative !== "" && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
 }
 
 /**
@@ -85,7 +93,8 @@ export function buildLaunchSpec(input: LaunchSpecInput): LaunchSpec {
     throw new Error("Refusing to start Obsidian with the real HOME: pass a home folder of its own.")
   }
   const home = path.resolve(input.home)
-  if (samePath(home, input.realHome ?? os.homedir(), platform)) {
+  const realHomes = input.realHomes ?? [os.homedir(), os.userInfo().homedir]
+  if (realHomes.some((realHome) => samePath(home, realHome, platform))) {
     throw new Error(`Refusing to start Obsidian with the real HOME (${home}).`)
   }
 
@@ -105,6 +114,9 @@ export function buildLaunchSpec(input: LaunchSpecInput): LaunchSpec {
     LOCALAPPDATA: path.join(home, "AppData", "Local"),
   }
   for (const key of DROPPED_ENV) delete env[key]
+  // Unset, D-Bus falls back to $XDG_RUNTIME_DIR/bus, the owner's session bus
+  // and keyring. Point it at a socket that does not exist instead.
+  env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${path.join(home, "no-session-bus")}`
 
   const userDataDir = path.join(home, ".config", "obsidian")
   return {

@@ -25,17 +25,15 @@ test("runs Obsidian with a home of its own, away from the owner's", async ({ obs
     expect(isInside(dir, obsidian.home), `${key}=${dir}`).toBe(true)
   }
 
-  // The runner's real socket, if it has one, is neither recreated by this
-  // Obsidian nor removed when it closes.
+  // The runner's real socket, if it has one, was not recreated by this
+  // Obsidian. (Removal on exit is not checked here: close() kills the
+  // process group, so no exit handler runs.)
   const realSocket = path.join(os.homedir(), ".obsidian-cli.sock")
-  const hadRealSocket = fs.existsSync(realSocket)
-  if (hadRealSocket) {
+  if (fs.existsSync(realSocket)) {
     expect(fs.lstatSync(realSocket).mtimeMs).toBeLessThan(obsidian.launchedAt)
   }
   test.info().annotations.push({
     type: "cli socket in the test home",
     description: String(fs.existsSync(path.join(obsidian.home, ".obsidian-cli.sock"))),
   })
-  await obsidian.close()
-  expect(fs.existsSync(realSocket)).toBe(hadRealSocket)
 })

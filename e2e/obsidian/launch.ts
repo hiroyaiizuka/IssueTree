@@ -10,7 +10,7 @@ import { PLUGIN_ID, REPO_ROOT, pluginArtifactsDir } from "./paths"
 export type ObsidianLanguage = "en" | "ja"
 
 export interface LaunchOptions {
-  /** Throwaway directory that receives the config dir and the vault. */
+  /** Throwaway directory that receives the vault. The config dir lives in `home`. */
   workDir: string
   language: ObsidianLanguage
   obsidianExecutable: string
@@ -61,6 +61,7 @@ function freePort(): Promise<number> {
 function prepareDirectories(workDir: string, configDir: string): string {
   const vaultDir = path.join(workDir, "vault")
   fs.rmSync(workDir, { recursive: true, force: true })
+  fs.rmSync(configDir, { recursive: true, force: true })
   fs.mkdirSync(configDir, { recursive: true })
   fs.cpSync(VAULT_TEMPLATE, vaultDir, { recursive: true })
 
@@ -180,7 +181,10 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
   process.once("exit", onExit)
 
   let browser: Browser | undefined
+  let closed = false
   const close = async () => {
+    if (closed) return
+    closed = true
     await browser?.close().catch(() => undefined)
     killGroup(child)
     process.removeListener("exit", onExit)
