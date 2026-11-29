@@ -199,8 +199,11 @@ class ImportModal extends Modal {
 				if (!file) continue;
 				await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 					// 書く直前のファイルの中身で確かめ直す（cache は遅れて変わる）。
-					if ('parent' in frontmatter) return;
+					if ('parent' in frontmatter || 'longform' in frontmatter || frontmatter.root === true) return;
 					if ('type' in frontmatter && frontmatter.type !== 'issue-tree') return;
+					// プレビューで見せた order と違う値を黙って書き換えない。
+					const order = frontmatter.order === undefined ? null : JSON.stringify(frontmatter.order);
+					if (order !== null && order !== (write.replacesOrder ?? JSON.stringify(write.order))) return;
 					frontmatter.parent = write.parent;
 					frontmatter.order = write.order;
 					if (!('type' in frontmatter)) frontmatter.type = 'issue-tree';

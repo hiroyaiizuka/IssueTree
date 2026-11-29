@@ -17,6 +17,11 @@ describe('linkTargets', () => {
 		expect(linkTargets('CAFÉ', 'x.md', vault)).toEqual(['Café.md']);
 	});
 
+	it('also counts a same-named note beside the linking note when the link is a root path', () => {
+		expect(linkTargets('枝B', '木/sub/x.md', vault).sort()).toEqual(['木/sub/枝B.md', '枝B.md']);
+		expect(isAmbiguousLink('枝B', '木/sub/x.md', vault)).toBe(true);
+	});
+
 	it('takes the note whose full path equals the link, as Obsidian does', () => {
 		expect(linkTargets('枝B', 'x.md', vault)).toEqual(['枝B.md']);
 		expect(linkTargets('木/sub/枝B.md', 'x.md', vault)).toEqual(['木/sub/枝B.md']);

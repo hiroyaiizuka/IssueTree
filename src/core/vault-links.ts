@@ -30,21 +30,19 @@ export function indexNotes(paths: Iterable<string>): NoteIndex {
 
 /**
  * リンクの文字列が当たりうるノート。リンクの文字列（相対パスなら fromPath のフォルダから直したもの）が
- * パスの末尾として一致するノートを返す。完全なパス（Vault の根から。フォルダつきのリンクは fromPath のフォルダからも）と
- * 一致するノートがあれば、Obsidian はそれに解くので、それだけを返す（両方にあれば 2 枚）。
+ * パスの末尾として一致するノートを返す。Vault の根からの完全なパスと一致するノートがあれば、Obsidian はそれに解くので、
+ * それと、fromPath のフォルダからのパスとして一致するノート（Obsidian がそちらを先に選ぶ場合のため）だけを返す。
  */
 export function linkTargets(link: string, fromPath: string, index: NoteIndex): string[] {
 	const target = nameKey(vaultLinkpath(link, fromPath));
 	const folder = nameKey(parentFolder(fromPath));
-	// フォルダつきのリンクは、リンクを持つノートのフォルダからのパスとしても読める。名前だけのリンクは末尾の一致で数える。
-	const besideSource = target.includes('/') && folder !== '' ? `${folder}/${target}` : target;
+	const besideSource = folder === '' ? target : `${folder}/${target}`;
 	const candidates = index.get(target.slice(target.lastIndexOf('/') + 1)) ?? [];
-	const exact = candidates.filter((path) => {
-		const key = nameKey(withoutExtension(path));
-		return key === target || key === besideSource;
-	});
-	if (exact.length > 0) return exact;
-	return candidates.filter((path) => nameKey(withoutExtension(path)).endsWith(`/${target}`));
+	const keyOf = (path: string) => nameKey(withoutExtension(path));
+	if (candidates.some((path) => keyOf(path) === target)) {
+		return candidates.filter((path) => keyOf(path) === target || keyOf(path) === besideSource);
+	}
+	return candidates.filter((path) => keyOf(path).endsWith(`/${target}`));
 }
 
 /** リンクの文字列が Vault の 2 枚以上のノートに当たりうる。 */

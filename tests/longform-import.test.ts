@@ -93,6 +93,24 @@ describe('chooseRoot', () => {
 		expect(chooseRoot(inputOf(OWNER_SCENES, notes))).toMatchObject({ kind: 'continue', name: 'Custom' });
 	});
 
+	it('keeps continuing a half-finished import when another root-level note has a hand-set parent that resolves', () => {
+		const notes = ownerNotes();
+		notes.木の全体 = { ...plain, parent: { link: 'Other', resolvedPath: 'x/Other.md' } };
+		notes.枝0 = { ...plain, parent: { link: 'MyRoot', resolvedPath: null } };
+		notes.詰まり = { ...plain, parent: { link: '枝0', resolvedPath: `${FOLDER}/枝0.md` } };
+		expect(chooseRoot(inputOf(OWNER_SCENES, notes))).toEqual({ kind: 'continue', name: 'MyRoot', link: '[[MyRoot]]', existingPath: null });
+	});
+
+	it('follows the root that most notes point to when two roots share the branch folder', () => {
+		const a = `${FOLDER}/A.md`;
+		const b = `${FOLDER}/B.md`;
+		const notes = ownerNotes();
+		notes.木の全体 = { ...plain, parent: { link: 'A', resolvedPath: a } };
+		notes.枝0 = { ...plain, parent: { link: 'A', resolvedPath: a } };
+		notes.詰まり = { ...plain, parent: { link: 'B', resolvedPath: b } };
+		expect(chooseRoot(inputOf(OWNER_SCENES, notes, [], [a, b]))).toMatchObject({ kind: 'continue', existingPath: a });
+	});
+
 	it('does not continue from an unresolved link with a folder, which no import writes', () => {
 		const notes = ownerNotes();
 		notes.木の全体 = { ...plain, parent: { link: 'sub/Root', resolvedPath: null } };
