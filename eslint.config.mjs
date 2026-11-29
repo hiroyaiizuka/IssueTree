@@ -40,6 +40,11 @@ export default defineConfig(
 	},
 	...obsidianmd.configs.recommended,
 	{
+		// Unit tests run in Node and never ship to mobile.
+		files: ['tests/**/*.ts'],
+		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
+	},
+	{
 		files: ['src/**/*.ts', 'tests/**/*.ts'],
 		...stylistic.configs.customize({
 			indent: 'tab',
