@@ -54,7 +54,7 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 ## このプラグインで絶対に守ること
 
 - 核は「当たりを回すアウトライナー」（本人決定 2026-11-29）。枝ごとに当たりを置き、確かめ、答え合わせして直す、を回し続けるための機能を先に作る。木を作るだけで終わる機能を、回す仕組みより先に足さない。
-- オーナーの Vault のステータス契約のキー（`status`・`canonical`・`normative`・`type`・`owner`・`visibility`・`effective_from`・`last_reviewed`・`next_review`・`approved_by`・`tags`）を IssueTree の意味で使わない。既にあるノートでは書き換えない。例外の推奨（新しく作るノートの `type` と契約の既定値、取り込みで `type` の無いノートに足す `type: issue-tree`）は本人の確認待ち（`docs/requirements.md` の未確認 20・25・33）で、決まるまで書く実装を main に入れない。枝の状態のキーは推奨 `verdict`（本人の確認待ち。`docs/architecture.md` の「当たりのキー」）。
+- オーナーの Vault のステータス契約のキー（`status`・`canonical`・`normative`・`type`・`owner`・`visibility`・`effective_from`・`last_reviewed`・`next_review`・`approved_by`・`tags`）を IssueTree の意味で使わない。`type` だけは、IssueTree の印として `issue-tree`・`issue-tree-proposal` の値を読む（ほかの値のノートは読まない）。既にあるノートでは、どの契約のキーも書き換えない。例外の推奨（新しく作るノートの `type` と契約の既定値、取り込みで `type` の無いノートに足す `type: issue-tree`）は本人の確認待ち（`docs/requirements.md` の未確認 20・25・33）で、決まるまで書く実装を main に入れない。枝の状態のキーは推奨 `verdict`（本人の確認待ち。`docs/architecture.md` の「当たりのキー」）。
 - AI に既にあるノートを書かせない。AI は新しいノートを書くだけで、木と枝の中身に入れるのは、人が確かめて採用したときだけ。AI の出す物の形（推奨は提案ノート。`docs/architecture.md` の「提案ノート」）は本人の確認待ち（`docs/requirements.md` の未確認 25）。
 
 - Markdown ノートが唯一の正本（本人決定）。木の構造も Markdown の中に持ち、独自の DB や隠しファイルに正本を置かない。
