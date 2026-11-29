@@ -10,7 +10,8 @@ export const TREE_VIEW_TYPE = 'issue-tree-view';
 /** パネルに出すもの。 */
 type PanelState
 	= | { kind: 'no-file' }
-		| { kind: 'no-tree' }
+		/** importable は Longform の索引そのものか、その scenes に載っているとき。 */
+		| { kind: 'no-tree'; importable: boolean }
 		/** 根のノートを開いていれば trail は空。 */
 		| { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[] }
 		/** 親の無い枝。importable は Longform の索引の scenes に載っているとき。 */
@@ -110,7 +111,7 @@ export class TreeView extends ItemView {
 	private stateFor(forest: ParentLinkForest): PanelState {
 		if (!this.file) return { kind: 'no-file' };
 		const place = forest.place(this.file.path);
-		if (!place) return { kind: 'no-tree' };
+		if (!place) return { kind: 'no-tree', importable: longformIndexFor(this.indexes, this.file.path) !== null };
 		switch (place.kind) {
 			case 'root': return { kind: 'tree', tree: place.tree, trail: [] };
 			case 'branch': return { kind: 'tree', tree: place.tree, trail: place.trail };
@@ -132,6 +133,7 @@ export class TreeView extends ItemView {
 				return;
 			case 'no-tree':
 				root.createDiv({ cls: 'issue-tree-message', text: t.noTree });
+				if (state.importable) this.renderImportHint(root.createDiv({ cls: 'issue-tree-orphan' }));
 				return;
 			case 'orphan':
 				this.renderOrphan(state.reason, state.node, state.importable);
@@ -155,12 +157,14 @@ export class TreeView extends ItemView {
 		const box = this.contentEl.createDiv({ cls: 'issue-tree-orphan' });
 		box.createDiv({ cls: 'issue-tree-orphan-title', text: t.orphanTitle });
 		box.createDiv({ cls: 'issue-tree-orphan-reason', text: orphanReasonText(reason) });
-		if (importable) {
-			const hint = box.createDiv({ cls: 'issue-tree-orphan-import' });
-			hint.createSpan({ text: t.orphanImportHint });
-			hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
-		}
+		if (importable) this.renderImportHint(box);
 		this.renderBranches([node], node);
+	}
+
+	private renderImportHint(parent: HTMLElement): void {
+		const hint = parent.createDiv({ cls: 'issue-tree-orphan-import' });
+		hint.createSpan({ text: t.orphanImportHint });
+		hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
 	}
 
 	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined): void {

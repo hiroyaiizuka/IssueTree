@@ -77,6 +77,22 @@ describe('chooseRoot', () => {
 		expect(chooseRoot(inputOf(OWNER_SCENES, notes))).toMatchObject({ kind: 'continue', name: 'Root' });
 	});
 
+	it('continues the existing root even when one root-level note was moved under another note by hand', () => {
+		const root = `${FOLDER}/${FOLDER}.md`;
+		const notes = ownerNotes();
+		notes.木の全体 = { ...plain, parent: { link: FOLDER, resolvedPath: root } };
+		notes.枝1 = { ...plain, parent: { link: '別の枝', resolvedPath: 'other/別の枝.md' } };
+		expect(chooseRoot(inputOf(OWNER_SCENES, notes, [], [root]))).toEqual({ kind: 'continue', name: FOLDER, link: `[[${FOLDER}]]`, existingPath: root });
+	});
+
+	it('looks at notes that moved up under the root because their root-level parent is skipped', () => {
+		const notes = ownerNotes();
+		notes.枝0 = { hasType: true, type: 'moc', parent: null, order: undefined };
+		notes.木の全体 = { hasType: true, type: 'moc', parent: null, order: undefined };
+		notes.詰まり = { ...plain, parent: { link: 'Custom', resolvedPath: null } };
+		expect(chooseRoot(inputOf(OWNER_SCENES, notes))).toMatchObject({ kind: 'continue', name: 'Custom' });
+	});
+
 	it('does not continue from an unresolved link with a folder, which no import writes', () => {
 		const notes = ownerNotes();
 		notes.木の全体 = { ...plain, parent: { link: 'sub/Root', resolvedPath: null } };

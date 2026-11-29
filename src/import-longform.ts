@@ -102,6 +102,7 @@ class ImportModal extends Modal {
 
 		if (plan.upToDate) {
 			contentEl.createDiv({ cls: 'issue-tree-import-done', text: t.importUpToDate });
+			this.renderSkipped(contentEl, plan);
 			new Setting(contentEl).addButton((button) => button.setButtonText(t.close).onClick(() => this.close()));
 			return;
 		}
@@ -164,12 +165,15 @@ class ImportModal extends Modal {
 			listEl.createEl('p', { cls: 'issue-tree-import-imported', text: t.importAlreadyImported(plan.imported.length) });
 		}
 
-		if (plan.skipped.length > 0) {
-			listEl.createEl('h4', { text: t.importSkippedHeading(plan.skipped.length) });
-			const skipped = listEl.createEl('ul', { cls: 'issue-tree-import-skipped' });
-			for (const scene of plan.skipped) {
-				skipped.createEl('li', { text: `${scene.name}：${skipReasonText(scene.reason)}`, attr: { 'data-name': scene.name } });
-			}
+		this.renderSkipped(listEl, plan);
+	}
+
+	private renderSkipped(parent: HTMLElement, plan: ImportPlan): void {
+		if (plan.skipped.length === 0) return;
+		parent.createEl('h4', { text: t.importSkippedHeading(plan.skipped.length) });
+		const skipped = parent.createEl('ul', { cls: 'issue-tree-import-skipped' });
+		for (const scene of plan.skipped) {
+			skipped.createEl('li', { text: `${scene.name}：${skipReasonText(scene.reason)}`, attr: { 'data-name': scene.name } });
 		}
 	}
 

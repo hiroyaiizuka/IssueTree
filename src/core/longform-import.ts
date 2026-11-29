@@ -77,28 +77,38 @@ const MAX_NAME_CHARS = 80;
 const MAX_FILE_BYTES = 255;
 
 /**
- * 根の名前を決める。根の段のノートのうち parent を持つものがみな同じリンクの文字列 T を持ち、
- * T が枝のフォルダの根のノートに解ける、または何にも解けないなら、前の取り込みの続きと見る。
+ * 根の名前を決める。根の直下に入るノート（根の段のノートと、飛ばすノートの下から上がってくるノート）の parent を見る。
+ * そのどれかが枝のフォルダの根のノートに解ければ、その根の続き。どれも解けず、みな同じフォルダの無いリンク T なら、
+ * 根を作る前に止まった取り込みの続き（根の名前は T）。どちらでもなければ新しく取り込む。
  */
 export function chooseRoot(input: ImportInput): RootChoice {
 	const { index, notes } = input;
 	const parents = sceneParents(index.scenes);
-	const links = index.scenes
-		.filter((_, i) => parents[i] === null)
-		.map((scene) => notes.get(scenePath(index, scene.title)))
-		// 取り込みで飛ばすノート（type が別の値）の parent は、前の取り込みの印ではない。
-		.filter((note) => note !== undefined && !(note.hasType && note.type !== 'issue-tree'))
-		.flatMap((note) => (note?.parent ? [note.parent] : []));
-	const [first] = links;
-	if (first?.link && links.every((parent) => parent.link !== null && nameKey(parent.link) === nameKey(first.link!))) {
-		const target = first.resolvedPath;
-		// 前の取り込みが書くのは、フォルダの無い `[[根の名前]]` だけ。解けないなら、枝のフォルダにその名前で根を作る。
-		const fromThisImport = target === null
-			? !first.link.includes('/')
-			: input.isRoot(target) && parentFolder(target) === index.branchFolder;
-		if (fromThisImport) {
-			return { kind: 'continue', name: noteName(first.link), link: `[[${first.link}]]`, existingPath: target };
+	const paths = index.scenes.map((scene) => scenePath(index, scene.title));
+	const skips = paths.map((path, i) => skipReason(path === index.indexPath, notes.get(path), paths.indexOf(path) !== i) !== null);
+	const underRoot = (i: number): boolean => {
+		for (let parent = parents[i] ?? null; parent !== null; parent = parents[parent] ?? null) {
+			if (!skips[parent]) return false;
 		}
+		return true;
+	};
+	const links = paths
+		.filter((_, i) => !skips[i] && underRoot(i))
+		.flatMap((path) => {
+			const parent = notes.get(path)?.parent;
+			return parent?.link ? [{ link: parent.link, resolvedPath: parent.resolvedPath }] : [];
+		});
+
+	const existing = links.find(({ resolvedPath }) => resolvedPath !== null
+		&& input.isRoot(resolvedPath) && parentFolder(resolvedPath) === index.branchFolder);
+	if (existing) {
+		return { kind: 'continue', name: noteName(existing.link), link: `[[${existing.link}]]`, existingPath: existing.resolvedPath };
+	}
+	// 前の取り込みが書くのは、フォルダの無い `[[根の名前]]` だけ。
+	const [first] = links;
+	if (first && !first.link.includes('/')
+		&& links.every(({ link, resolvedPath }) => resolvedPath === null && nameKey(link) === nameKey(first.link))) {
+		return { kind: 'continue', name: noteName(first.link), link: `[[${first.link}]]`, existingPath: null };
 	}
 	return newRoot(input);
 }
