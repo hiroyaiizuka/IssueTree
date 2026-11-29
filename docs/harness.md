@@ -17,11 +17,27 @@
 
 手順は `.claude/skills/obsidian-e2e-tester/SKILL.md`。Linux x64 だけで動く（Mac では CI かクラウドで回す）。
 
+### オーナーの Obsidian に触れない
+
+- **専用 HOME は常に使う。切る選択肢は無い。** fixture の `home` はテストごとの `testInfo.outputPath("home")`。`e2e/obsidian/launch-spec.ts` の `buildLaunchSpec` が `HOME`・`USERPROFILE`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_CACHE_HOME`・`APPDATA`・`LOCALAPPDATA` をその下に向け、`--user-data-dir` も `<home>/.config/obsidian` にする。`home` が無い・本物の HOME と同じ（realpath と大文字小文字を見る）なら起動を拒否する。
+- 鍵束と資格情報にも触れない：`--use-mock-keychain`（macOS）と `--password-store=basic`（Linux）を渡す。`DBUS_SESSION_BUS_ADDRESS` は専用 HOME の下の無いソケットに向ける（消すだけだと `$XDG_RUNTIME_DIR/bus` に落ちる）。`SSH_AUTH_SOCK`・`GNOME_KEYRING_CONTROL`・`CLAUDE_CONFIG_DIR`・`ANTHROPIC_API_KEY`・`CLAUDE_CODE_OAUTH_TOKEN`・`HOMEDRIVE`・`HOMEPATH` は引き継がない。本物の HOME の判定は `$HOME` と passwd の両方と比べる。`XDG_RUNTIME_DIR` と `TMPDIR` は画面のソケットや OS の一時置き場なのでそのまま。
+- **手元の Mac／Windows では既定で起動しない。** テストの窓がオーナーの画面に出て、Obsidian CLI にも届くため。`global-setup` と `buildLaunchSpec` が拒否する。push して CI の `e2e` ジョブで確かめる。`PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` はこの関所だけを外す（専用 HOME は必須のまま）。今のスイートは Linux x64 の AppImage しか起動できないので、Mac で外しても先には進まない。手元の Obsidian を起動する道を足すときも、この関所を通す。
+- 固定しているテスト：`e2e/obsidian/launch-spec.test.ts`（引数と環境変数）と `e2e/specs/isolation.spec.ts`（Obsidian の中から `os.homedir()` を見る）。
+- 読むだけの本物の HOME：`linkUserFonts`（Linux のユーザーフォントを専用 HOME へ symlink する。本物の HOME には書かない）、`locate.ts`（`~/Applications` の Obsidian を探す）。テストを回す側（Obsidian ではない）が書くのは `~/.cache/obsidian-plugin-e2e`（Linux だけ。AppImage とライブラリの置き場。`PLUGIN_E2E_CACHE` で変えられる）。
+
+事故の記録（2026-11-28／29）：E2E の Obsidian が本物の HOME で起動し、起動のたびに `~/.obsidian-cli.sock` を作り直し、終わると消していた。オーナーの Obsidian はソケットを起動時にしか作らないため、Evergreens の見回り（Obsidian CLI を使う bot）が「Unable to connect to main process」で 2 回止まった（11/28 に 86 回、11/29 に 64 回、別の Obsidian が起動していた）。もとは型（obsidian-plugin-harness）の `isolatedHome` が既定 `false` だったこと。
+
+### 窓を画面に出さない手の候補（未採用・未確認）
+
+- Linux のコンテナ（Docker と `xvfb-run`）で手元から回す。Apple Silicon では x64 のエミュレーションになり遅い。動くかは未確認。
+- 起動前に user-data-dir の `obsidian.json` に画面外の窓の位置を書く。Electron の `--window-position` は Obsidian の BrowserWindow に効かない見込み。手元で試せないので未確認。
+
 ### E2E ケース一覧
 
 | spec | 確かめること |
 | --- | --- |
 | `smoke.spec.ts` | 読み込まれる・コマンドが登録される |
+| `isolation.spec.ts` | Obsidian の中から見た `os.homedir()` と XDG の置き場が専用 HOME で、本物の HOME ではない。本物の `~/.obsidian-cli.sock` があっても作り直されていない |
 | `tree-view.spec.ts` | 受入条件「木のビュー」の 5 項目（並び・強調とパンくず・クリックで開く・外からの変更に追いつく・読むだけ）と、`format: single` や木の外のノートを木として出さないこと、木のフォルダにあって木に入っていないノートで木を強調なしで出すこと。フィクスチャは `e2e/fixtures/vault/読書会の集客/` |
 | `hand-branch.spec.ts` | 受入条件「この枝を AI に渡す（A）」：2 段目の枝で束の全文がクリップボードに入る（全体像の番号と「← いまここ」・祖先・兄弟・本文・返す形の置き場）、根の直下の枝でも入る、索引と木の外のノートではコマンドが出ない、打ってもノートの更新時刻と中身が変わらない。クリップボードは Electron の `clipboard` で読む |
 

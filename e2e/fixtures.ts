@@ -7,22 +7,18 @@ export { expect }
 interface Fixtures {
   /** Obsidian's UI language for the test; override with test.use(). */
   language: ObsidianLanguage
-  /** true gives Obsidian a fresh, empty home folder of its own (see `home`). */
-  isolatedHome: boolean
-  /** That home folder, when isolatedHome is on. */
-  home: string | undefined
+  /**
+   * A fresh, empty home folder of Obsidian's own. Always on, with no switch:
+   * the real HOME would hand the test the owner's Obsidian CLI socket.
+   */
+  home: string
   /** A fresh Obsidian with the built plugin loaded, closed after the test. */
   obsidian: ObsidianSession
 }
 
 export const test = base.extend<Fixtures>({
   language: ["en", { option: true }],
-  isolatedHome: [false, { option: true }],
-  home: async ({ isolatedHome }, use, testInfo) => {
-    if (!isolatedHome) {
-      await use(undefined)
-      return
-    }
+  home: async ({}, use, testInfo) => {
     const dir = testInfo.outputPath("home")
     fs.rmSync(dir, { recursive: true, force: true })
     fs.mkdirSync(dir, { recursive: true })
