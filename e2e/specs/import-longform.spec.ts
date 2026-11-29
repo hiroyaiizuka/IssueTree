@@ -156,6 +156,7 @@ test("an import that stopped half way finishes from where it stopped, with one r
   await expect(modal(page)).toContainText(`Continuing an earlier import (root note "${TREE}")`)
   await expect(modal(page).locator(".issue-tree-import-writes li")).toHaveCount(7)
   await expect(modal(page).locator(".issue-tree-import-imported")).toContainText("2 notes")
+  await expect(button(page, "Import as a new tree")).toBeVisible()
   await importTree(page)
   await button(page, "Close").click()
 

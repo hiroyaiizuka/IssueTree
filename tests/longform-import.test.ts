@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readLongformIndex } from '../src/core/longform-index';
-import { chooseRoot, type ImportInput, planImport, rootNameFrom, type SceneNote } from '../src/core/longform-import';
+import { chooseRoot, type ImportInput, newRoot, planImport, rootNameFrom, type SceneNote } from '../src/core/longform-import';
 import { indexNotes } from '../src/core/vault-links';
 
 const FOLDER = '読書会の集客';
@@ -58,6 +58,15 @@ describe('chooseRoot', () => {
 		notes.木の全体 = { ...plain, parent: { link: '読書会', resolvedPath: root } };
 		notes.枝0 = { ...plain, parent: { link: '読書会', resolvedPath: root } };
 		expect(chooseRoot(inputOf(OWNER_SCENES, notes, [], [root]))).toEqual({ kind: 'continue', name: '読書会', link: '[[読書会]]', existingPath: root });
+	});
+
+	it('gives the new-import name when the user chooses to import as a new tree', () => {
+		const notes = ownerNotes();
+		notes.木の全体 = { ...plain, parent: { link: 'Ideas', resolvedPath: null } };
+		const input = inputOf(OWNER_SCENES, notes);
+		expect(chooseRoot(input).kind).toBe('continue');
+		expect(newRoot(input)).toEqual({ kind: 'new', suggested: FOLDER });
+		expect(planImport(input, newRoot(input)).skipped).toEqual([{ name: '木の全体', reason: { kind: 'has-parent', link: 'Ideas' } }]);
 	});
 
 	it('starts a new import when root-level notes point to different notes, or to a note that is not this import\'s root', () => {

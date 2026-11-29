@@ -1,9 +1,9 @@
-import { type App, ItemView, Keymap, Notice, type PaneType, type TFile, type WorkspaceLeaf } from 'obsidian';
-import { type IssueTree, type IssueTreeNode, isIssueTreeNote } from './core/issue-tree';
+import { type App, debounce, ItemView, Keymap, Notice, type PaneType, type TFile, type WorkspaceLeaf } from 'obsidian';
+import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import type { LongformIndex } from './core/longform-index';
 import type { OrphanReason, ParentLinkForest } from './core/parent-links';
 import { t } from './strings';
-import { longformIndexFor, readForest, readLongformIndexes } from './tree-location';
+import { longformIndexFor, readForest, readLongformIndexes, treeSignature } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
 
@@ -26,7 +26,10 @@ export class TreeView extends ItemView {
 	private file: TFile | null = null;
 	/** 組んだ木。ノートが変わったら捨て、次に出すときに組み直す（ノートを切り替えるだけなら組み直さない）。 */
 	private forest: ParentLinkForest | null = null;
+	private signatures = new Map<string, string>();
 	private indexes: LongformIndex[] = [];
+	// 同期やフォルダの改名で create・rename・delete がまとめて来ても、組み直しは 1 回にする。
+	private readonly refreshSoon = debounce(() => this.refresh(), 100, true);
 	private renderedKey = '';
 
 	/** onImport は「Longform の木を取り込む」を、そのノートについて打つ。 */
@@ -60,19 +63,11 @@ export class TreeView extends ItemView {
 			this.refresh();
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
-			const frontmatter = cache.frontmatter;
-			const relevant = isIssueTreeNote(frontmatter)
-				|| (this.forest?.place(file.path) ?? null) !== null
-				|| (frontmatter !== undefined && 'longform' in frontmatter)
-				|| this.indexes.some((index) => index.indexPath === file.path);
-			if (relevant) this.rebuild();
+			if (treeSignature(cache) !== (this.signatures.get(file.path) ?? null)) this.rebuild();
 		}));
 		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
 		this.registerEvent(vault.on('rename', () => this.rebuild()));
-		this.registerEvent(vault.on('delete', (file) => {
-			if (file === this.file) this.file = null;
-			this.rebuild();
-		}));
+		this.registerEvent(vault.on('delete', () => this.rebuild()));
 
 		this.file = workspace.getActiveFile();
 		this.rebuild();
@@ -88,14 +83,20 @@ export class TreeView extends ItemView {
 		});
 	}
 
+	async onClose(): Promise<void> {
+		this.refreshSoon.cancel();
+	}
+
 	private rebuild(): void {
 		this.forest = null;
-		this.refresh();
+		this.refreshSoon();
 	}
 
 	private refresh(): void {
+		// フォルダごと消したときは、中のノートごとの delete が来ないことがある。
+		if (this.file && !this.app.vault.getFileByPath(this.file.path)) this.file = null;
 		if (!this.forest) {
-			this.forest = readForest(this.app);
+			({ forest: this.forest, signatures: this.signatures } = readForest(this.app));
 			this.indexes = readLongformIndexes(this.app);
 		}
 		const state = this.stateFor(this.forest);
@@ -157,10 +158,7 @@ export class TreeView extends ItemView {
 		if (importable) {
 			const hint = box.createDiv({ cls: 'issue-tree-orphan-import' });
 			hint.createSpan({ text: t.orphanImportHint });
-			const button = hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
-			this.registerDomEvent(button, 'click', () => {
-				if (this.file) this.onImport(this.file);
-			});
+			hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
 		}
 		this.renderBranches([node], node);
 	}
@@ -193,6 +191,10 @@ export class TreeView extends ItemView {
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
 		const target = event.target instanceof HTMLElement ? event.target : null;
+		if (target?.closest('.issue-tree-import-button')) {
+			if (this.file) this.onImport(this.file);
+			return;
+		}
 		const { path, name } = target?.closest<HTMLElement>('[data-path]')?.dataset ?? {};
 		if (path === undefined || name === undefined) return;
 		const file = this.app.vault.getFileByPath(path);

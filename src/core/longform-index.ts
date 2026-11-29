@@ -1,3 +1,5 @@
+import { noteName, parentFolder } from './vault-links';
+
 // Longform 2.1.0 の索引（frontmatter の `longform:`）を読む。木のビューは読まない。
 // オーナーの今の木を 1 回だけ取り込むため（longform-import.ts）にだけ使う。
 
@@ -51,15 +53,14 @@ export function readLongformIndex(indexPath: string, frontmatter: unknown): Long
 	const longform = frontmatter.longform;
 	if (longform.format !== 'scenes') return null;
 
-	const indexFolder = indexPath.includes('/') ? indexPath.slice(0, indexPath.lastIndexOf('/')) : '';
 	const sceneFolder = typeof longform.sceneFolder === 'string' ? longform.sceneFolder : '/';
 	const title = typeof longform.title === 'string' && longform.title !== ''
 		? longform.title
-		: indexPath.slice(indexPath.lastIndexOf('/') + 1).replace(/\.md$/, '');
+		: noteName(indexPath);
 	return {
 		indexPath,
 		title,
-		branchFolder: joinVaultPath(indexFolder, sceneFolder),
+		branchFolder: joinVaultPath(parentFolder(indexPath), sceneFolder),
 		scenes: arraysToIndentedScenes(longform.scenes ?? []),
 	};
 }

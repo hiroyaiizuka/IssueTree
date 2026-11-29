@@ -68,7 +68,8 @@ test("an outside change to parent or order updates the open panel", async ({ obs
   fs.writeFileSync(tenth, read(vaultDir, `${TREE}/問い - 10回目に来るか.md`).replace("[[枝B 続ける]]", "[[枝A 集める]]"))
   fs.writeFileSync(
     path.join(vaultDir, TREE, "問い - 誰が来るか.md"),
-    '---\ntype: issue-tree\nparent: "[[枝A 集める]]"\norder: 15\n---\n',
+    // A link to a heading still points at the note.
+    '---\ntype: issue-tree\nparent: "[[枝A 集める#前提]]"\norder: 15\n---\n',
   )
 
   await expect
@@ -192,6 +193,8 @@ test("a note outside every tree says so, and a Longform scene suggests importing
   await openNote(page, "読書会の集客/詰まりの場所.md")
   await expect(orphanBox(page)).toContainText("Branch without a parent")
   await expect(orphanBox(page).locator(".issue-tree-import-button")).toHaveText("Import Longform tree")
+  await orphanBox(page).locator(".issue-tree-import-button").click()
+  await expect(page.locator(".modal.issue-tree-import")).toBeVisible()
 })
 
 test("viewing the tree does not rewrite any note", async ({ obsidian }) => {

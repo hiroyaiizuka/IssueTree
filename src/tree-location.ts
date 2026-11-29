@@ -1,4 +1,4 @@
-import type { App, CachedMetadata, TFile } from 'obsidian';
+import { type App, type CachedMetadata, getLinkpath, type TFile } from 'obsidian';
 import { type IssueTree, isIssueTreeNote } from './core/issue-tree';
 import { type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
 import { buildForest, type ParentLink, type ParentLinkForest, type TreeNote } from './core/parent-links';
@@ -14,9 +14,10 @@ export function vaultNoteIndex(app: App): NoteIndex {
 export function readParentLink(app: App, file: TFile, cache: CachedMetadata | null, vault: NoteIndex): ParentLink {
 	const frontmatter = cache?.frontmatter;
 	if (!frontmatter || !('parent' in frontmatter)) return { kind: 'none' };
-	// ただの文字列や配列は frontmatterLinks に key: 'parent' で出ない。
-	const link = cache.frontmatterLinks?.find((ref) => ref.key === 'parent')?.link;
-	if (link === undefined) return { kind: 'not-a-link' };
+	// ただの文字列や配列は frontmatterLinks に key: 'parent' で出ない。見出し（#…）はリンク先に含めない。
+	const ref = cache.frontmatterLinks?.find((candidate) => candidate.key === 'parent');
+	if (ref === undefined) return { kind: 'not-a-link' };
+	const link = getLinkpath(ref.link);
 	return {
 		kind: 'link',
 		link,
@@ -25,11 +26,25 @@ export function readParentLink(app: App, file: TFile, cache: CachedMetadata | nu
 	};
 }
 
-/** Vault の `type: issue-tree` のノートから組んだ木。 */
-export function readForest(app: App): ParentLinkForest {
+/**
+ * 木の形とパネルに効く frontmatter の値（type・root・order・parent・longform）。どれも持たないノートは null。
+ * 同じなら木を組み直さなくてよい（本文を打つたびに組み直さないため）。
+ */
+export function treeSignature(cache: CachedMetadata | null): string | null {
+	const frontmatter = cache?.frontmatter;
+	if (!frontmatter || (!isIssueTreeNote(frontmatter) && !('longform' in frontmatter))) return null;
+	const { type, root, order, parent, longform } = frontmatter as Record<string, unknown>;
+	return JSON.stringify([type, root, order, parent, longform]);
+}
+
+/** Vault の `type: issue-tree` のノートから組んだ木と、組んだときのノートごとの treeSignature。 */
+export function readForest(app: App): { forest: ParentLinkForest; signatures: Map<string, string> } {
 	const vault = vaultNoteIndex(app);
+	const signatures = new Map<string, string>();
 	const notes = app.vault.getMarkdownFiles().flatMap((file): TreeNote[] => {
 		const cache = app.metadataCache.getFileCache(file);
+		const signature = treeSignature(cache);
+		if (signature !== null) signatures.set(file.path, signature);
 		const frontmatter = cache?.frontmatter;
 		if (!isIssueTreeNote(frontmatter)) return [];
 		const order: unknown = frontmatter?.order;
@@ -40,12 +55,12 @@ export function readForest(app: App): ParentLinkForest {
 			parent: readParentLink(app, file, cache, vault),
 		}];
 	});
-	return buildForest(notes);
+	return { forest: buildForest(notes), signatures };
 }
 
 /** そのノートを枝として持つ木。根や木の外のノートでは null。 */
 export function treeListingBranch(app: App, file: TFile): IssueTree | null {
-	const place = readForest(app).place(file.path);
+	const place = readForest(app).forest.place(file.path);
 	return place?.kind === 'branch' ? place.tree : null;
 }
 

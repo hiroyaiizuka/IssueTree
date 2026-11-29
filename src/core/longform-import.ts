@@ -88,7 +88,12 @@ export function chooseRoot(input: ImportInput): RootChoice {
 			return { kind: 'continue', name: noteName(first.link), link: `[[${first.link}]]`, existingPath: target };
 		}
 	}
-	return { kind: 'new', suggested: freeName(rootNameFrom(index.title), input.vault) };
+	return newRoot(input);
+}
+
+/** 前の取り込みとみなさず、新しく取り込むときの根の名前。 */
+export function newRoot(input: ImportInput): RootChoice {
+	return { kind: 'new', suggested: freeName(rootNameFrom(input.index.title), input.vault) };
 }
 
 /** 決めた根の名前で、どのノートに何を足すか。 */

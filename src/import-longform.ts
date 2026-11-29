@@ -1,9 +1,9 @@
 import { type App, Modal, moment, Notice, normalizePath, Setting, type TFile } from 'obsidian';
 import { isIssueTreeNote } from './core/issue-tree';
-import type { LongformIndex } from './core/longform-index';
-import { scenePath } from './core/longform-index';
+import { type LongformIndex, scenePath } from './core/longform-index';
 import {
 	chooseRoot,
+	newRoot,
 	type ImportInput,
 	type ImportPlan,
 	planImport,
@@ -13,7 +13,7 @@ import {
 } from './core/longform-import';
 import { parentFolder } from './core/vault-links';
 import { t } from './strings';
-import { longformIndexFor, readLongformIndexes, vaultNoteIndex } from './tree-location';
+import { longformIndexFor, readLongformIndexes, readParentLink, vaultNoteIndex } from './tree-location';
 
 /** コマンド import-longform-tree の checkCallback。Longform の索引か、その scenes に載ったノートで出す。 */
 export function importLongformCheck(app: App): (checking: boolean) => boolean {
@@ -34,13 +34,16 @@ export function openImportFor(app: App, file: TFile): void {
 
 /** 取り込む前に、何をどう書くかを見せる画面。「取り込む」を押したときだけ書く。 */
 class ImportModal extends Modal {
+	/** 開いたときに 1 回だけ読む。名前を打つたびに Vault を読み直さない。「取り込む」の直前に読み直す。 */
+	private input: ImportInput;
 	private choice: RootChoice;
 	private typedName: string;
 	private running = false;
 
 	constructor(app: App, private readonly index: LongformIndex) {
 		super(app);
-		this.choice = chooseRoot(this.readInput());
+		this.input = this.readInput();
+		this.choice = chooseRoot(this.input);
 		this.typedName = this.choice.kind === 'new' ? this.choice.suggested : this.choice.name;
 	}
 
@@ -56,6 +59,7 @@ class ImportModal extends Modal {
 
 	private readInput(): ImportInput {
 		const { vault, metadataCache } = this.app;
+		const vaultIndex = vaultNoteIndex(this.app);
 		const notes = new Map<string, SceneNote>();
 		for (const scene of this.index.scenes) {
 			const path = scenePath(this.index, scene.title);
@@ -63,19 +67,19 @@ class ImportModal extends Modal {
 			if (!file || notes.has(path)) continue;
 			const cache = metadataCache.getFileCache(file);
 			const frontmatter = cache?.frontmatter ?? {};
-			const link = cache?.frontmatterLinks?.find((ref) => ref.key === 'parent')?.link ?? null;
+			const parent = readParentLink(this.app, file, cache, vaultIndex);
 			notes.set(path, {
 				hasType: 'type' in frontmatter,
 				type: frontmatter.type,
-				parent: 'parent' in frontmatter
-					? { link, resolvedPath: link === null ? null : metadataCache.getFirstLinkpathDest(link, path)?.path ?? null }
-					: null,
+				parent: parent.kind === 'none'
+					? null
+					: parent.kind === 'link' ? { link: parent.link, resolvedPath: parent.resolvedPath } : { link: null, resolvedPath: null },
 			});
 		}
 		return {
 			index: this.index,
 			notes,
-			vault: vaultNoteIndex(this.app),
+			vault: vaultIndex,
 			isRoot: (path) => {
 				const file = vault.getFileByPath(path);
 				const frontmatter = file && metadataCache.getFileCache(file)?.frontmatter;
@@ -85,7 +89,7 @@ class ImportModal extends Modal {
 	}
 
 	private plan(): ImportPlan {
-		return planImport(this.readInput(), this.choice, this.typedName);
+		return planImport(this.input, this.choice, this.typedName);
 	}
 
 	private renderPreview(): void {
@@ -103,6 +107,12 @@ class ImportModal extends Modal {
 		const problem = contentEl.createDiv({ cls: 'issue-tree-import-problem' });
 		if (this.choice.kind === 'continue') {
 			nameSetting.setDesc(t.importContinuing(this.choice.name));
+			// 根の段の parent が、手で付けた解けないリンクだったときのため。
+			nameSetting.addButton((button) => button.setButtonText(t.importAsNew).onClick(() => {
+				this.choice = newRoot(this.input);
+				this.typedName = this.choice.kind === 'new' ? this.choice.suggested : this.typedName;
+				this.renderPreview();
+			}));
 		} else {
 			nameSetting.setDesc(t.importRootNameDesc(this.index.branchFolder || '/'));
 			nameSetting.addText((text) => text.setValue(this.typedName).onChange((value) => {
@@ -160,10 +170,17 @@ class ImportModal extends Modal {
 
 	/** ノートを先に書き、根を最後に作る。途中で止まっても、もう一度打てば続きから終わる。 */
 	private async run(): Promise<void> {
+		if (this.running) return;
+		// プレビューの後に Vault が変わっていれば、新しい中身で見せ直す。
+		this.input = this.readInput();
 		const plan = this.plan();
-		if (plan.nameTaken || plan.upToDate || this.running) return;
+		if (plan.nameTaken || plan.upToDate) {
+			this.renderPreview();
+			return;
+		}
 		this.running = true;
 		const { vault, fileManager } = this.app;
+		let written = 0;
 		try {
 			for (const write of plan.writes) {
 				const file = vault.getFileByPath(write.path);
@@ -175,6 +192,7 @@ class ImportModal extends Modal {
 					frontmatter.parent = write.parent;
 					frontmatter.order = write.order;
 					if (!('type' in frontmatter)) frontmatter.type = 'issue-tree';
+					written += 1;
 				});
 			}
 			if (plan.createRoot && !vault.getAbstractFileByPath(plan.rootPath)) {
@@ -189,7 +207,7 @@ class ImportModal extends Modal {
 			this.renderPreview();
 			return;
 		}
-		this.renderFinished(plan.writes.length + plan.imported.length);
+		this.renderFinished(written + plan.imported.length);
 	}
 
 	private renderFinished(branchCount: number): void {
