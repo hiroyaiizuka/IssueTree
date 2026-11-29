@@ -1,4 +1,5 @@
 import { Plugin } from 'obsidian';
+import { handBranchCheck } from './hand-branch';
 import { t } from './strings';
 import { revealTreeView, TREE_VIEW_TYPE, TreeView } from './tree-view';
 
@@ -11,6 +12,12 @@ export default class IssueTreePlugin extends Plugin {
 			id: 'open-tree',
 			name: t.openTree,
 			callback: () => void revealTreeView(this.app),
+		});
+
+		this.addCommand({
+			id: 'hand-branch-to-ai',
+			name: t.handBranchToAi,
+			checkCallback: handBranchCheck(this.app),
 		});
 	}
 }

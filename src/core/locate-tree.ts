@@ -26,7 +26,7 @@ export type TreeLocation
  */
 export function locateTree(readings: IndexReading[], note: OpenNote | null): TreeLocation {
 	if (!note) return { kind: 'no-file' };
-	const sorted = [...readings].sort((a, b) => indexPathOf(a).localeCompare(indexPathOf(b)));
+	const sorted = byIndexPath(readings);
 	const trees = sorted.flatMap((reading) => (reading.kind === 'tree' ? [reading.tree] : []));
 
 	for (const tree of trees) {
@@ -46,6 +46,22 @@ export function locateTree(readings: IndexReading[], note: OpenNote | null): Tre
 	}
 
 	return { kind: 'no-tree' };
+}
+
+/**
+ * そのパスのノートを枝として載せている木。索引のパスの順で最初のもの。
+ * locateTree と違い、ある木の索引そのものでも、別の木の枝なら見つける。
+ */
+export function locateBranch(readings: IndexReading[], path: string): IssueTree | null {
+	for (const reading of byIndexPath(readings)) {
+		if (reading.kind === 'tree' && trailTo(reading.tree.roots, path)) return reading.tree;
+	}
+	return null;
+}
+
+/** 複数の木が当てはまるときに索引のパスの順で最初のものを選ぶための並び。 */
+function byIndexPath(readings: IndexReading[]): IndexReading[] {
+	return [...readings].sort((a, b) => indexPathOf(a).localeCompare(indexPathOf(b)));
 }
 
 function indexPathOf(reading: IndexReading): string {

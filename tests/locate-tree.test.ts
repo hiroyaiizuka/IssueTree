@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { locateTree } from '../src/core/locate-tree';
+import { locateBranch, locateTree } from '../src/core/locate-tree';
 import { type IndexReading, readLongformIndex } from '../src/core/longform-index';
 
 function reading(indexPath: string, longform: Record<string, unknown>): IndexReading {
@@ -57,5 +57,23 @@ describe('locateTree', () => {
 		];
 		const location = locateTree(twice, { path: 'shared/n.md', issueTreeNote: true });
 		expect(location.kind === 'tree' && location.tree.title).toBe('Y');
+	});
+});
+
+describe('locateBranch', () => {
+	const nested = [
+		reading('Index.md', { format: 'scenes', title: 'Outer', scenes: ['原稿/Index'] }),
+		reading('原稿/Index.md', { format: 'scenes', title: 'Inner', scenes: ['n'] }),
+	];
+
+	it('finds the tree that lists an index as a branch, whichever index sorts first', () => {
+		expect(locateBranch(nested, '原稿/Index.md')?.title).toBe('Outer');
+		expect(locateBranch([...nested].reverse(), '原稿/Index.md')?.title).toBe('Outer');
+	});
+
+	it('finds nothing for an index no tree lists, or a note outside every tree', () => {
+		expect(locateBranch(nested, 'Index.md')).toBeNull();
+		expect(locateBranch(readings, 'a/unlisted.md')).toBeNull();
+		expect(locateBranch(readings, 'a/a2.md')?.title).toBe('A');
 	});
 });

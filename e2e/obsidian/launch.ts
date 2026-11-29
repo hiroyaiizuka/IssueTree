@@ -172,7 +172,7 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
 
   const child = spawn(
     options.obsidianExecutable,
-    ["--no-sandbox", `--user-data-dir=${configDir}`, `--remote-debugging-port=${port}`],
+    ["--no-sandbox", "--use-mock-keychain", `--user-data-dir=${configDir}`, `--remote-debugging-port=${port}`],
     {
       detached: true,
       stdio: "ignore",
