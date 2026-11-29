@@ -54,7 +54,7 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 ## このプラグインで絶対に守ること
 
 - 核は「当たりを回すアウトライナー」（本人決定 2026-11-29）。枝ごとに当たりを置き、確かめ、答え合わせして直す、を回し続けるための機能を先に作る。木を作るだけで終わる機能を、回す仕組みより先に足さない。
-- オーナーの Vault のステータス契約のキー（`status`・`canonical`・`normative`・`type`・`owner`・`visibility`・`effective_from`・`last_reviewed`・`next_review`・`approved_by`・`tags`）を IssueTree の意味で使わない。既にあるノートでは書き換えない（新しく作るノートの既定値と、取り込みの `type` だけが例外。`docs/architecture.md` の「書き戻しの約束」）。枝の状態は `verdict`（`docs/architecture.md` の「当たりのキー」）。
+- オーナーの Vault のステータス契約のキー（`status`・`canonical`・`normative`・`type`・`owner`・`visibility`・`effective_from`・`last_reviewed`・`next_review`・`approved_by`・`tags`）を IssueTree の意味で使わない。既にあるノートでは書き換えない。例外は、新しく作るノート（IssueTree の子の問いと根、AI の提案ノート）の `type`（`issue-tree`・`issue-tree-proposal`）と契約の既定値、取り込みで `type` の無いノートに足す `type: issue-tree` だけ（`docs/architecture.md` の「書き戻しの約束」と「提案ノート」）。枝の状態は `verdict`（`docs/architecture.md` の「当たりのキー」）。
 - AI は提案ノートを新しく書くだけ。既にあるノートを AI に書かせない。木と枝の中身に入れるのは、人が確かめて採用したときだけ（`docs/architecture.md` の「提案ノート」）。
 
 - Markdown ノートが唯一の正本（本人決定）。木の構造も Markdown の中に持ち、独自の DB や隠しファイルに正本を置かない。
