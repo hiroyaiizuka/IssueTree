@@ -6,7 +6,7 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 
 ## 正本の置き場
 
-- 何を作るか・受入条件：`docs/product-plan.md`
+- 何を作るか・受入条件：`docs/requirements.md`（地図は `docs/product-plan.md`、決めた経緯は `docs/decisions/`）
 - 設計判断：`docs/architecture.md`
 - 検証の手順と E2E ケース：`docs/harness.md`
 - チケットと PR の進め方：`docs/linear-workflow.md`
@@ -53,10 +53,14 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 
 ## このプラグインで絶対に守ること
 
+- 核は「当たりを回すアウトライナー」（本人決定 2026-11-29）。枝ごとに当たりを置き、確かめ、答え合わせして直す、を回し続けるための機能を先に作る。木を作るだけで終わる機能を、回す仕組みより先に足さない。
+- オーナーの Vault のステータス契約のキー（`status`・`canonical`・`normative`・`owner`・`visibility`・`effective_from`・`last_reviewed`・`next_review`・`approved_by`・`tags`）を IssueTree の意味で使わない・書かない。枝の状態は `verdict`（`docs/architecture.md` の「当たりのキー」）。
+- AI は提案ノートを新しく書くだけ。既にあるノートを AI に書かせない。木と枝の中身に入れるのは、人が確かめて採用したときだけ（`docs/architecture.md` の「提案ノート」）。
+
 - Markdown ノートが唯一の正本（本人決定）。木の構造も Markdown の中に持ち、独自の DB や隠しファイルに正本を置かない。
 - Longform 互換は持たない（本人決定）。木の持ち方は `docs/architecture.md` の「木の持ち方」が正本（親リンク方式。キーは `parent`・`order`・`root`。2026-11-28 の本人決定、開発マスター経由）。オーナー確認中のキー（「選ぶ」の `focus`）は、決まるまで読む・書く実装を main に入れない。
 - 利用者の既存のノートを壊さない。書き戻しの約束（触るキーだけを変え、知らないキーと順序と本文を残す）は `docs/architecture.md` が正本。Longform の索引（`Index.md`）には、取り込みのときも書かない。
 - 閲覧・表示だけの操作で、ファイルを書き換えない。
-- 枝ノートの frontmatter のキー・設定キー・コマンド ID を勝手に増やさない。増やすときは `docs/product-plan.md` で決め、本人に確かめてから。
-- ネットワーク通信・API キー・費用：MVP はプラグイン自身は通信せず、API キーも持たない。手元の `claude` を起動する機能は、起動のたびに何を渡しどこに書くかを見せて押してもらう（明示の opt-in）。B の `claude` には Web の読み取り（WebSearch・WebFetch）を許す（本人決定 2026-11-28。Vault の中身が外に出うる危険は本人が受け入れた）。許すのは読み取りだけで、`mcp__*`・`Bash` は禁じる。LLM の API を直接呼ぶ機能は、設定で opt-in、鍵は設定に置きログやノートに書かない、費用の目安を見せる。細かい仕様は `docs/product-plan.md`。
+- 枝ノートの frontmatter のキー・設定キー・コマンド ID を勝手に増やさない。増やすときは `docs/requirements.md` で決め、本人に確かめてから。本人の確認待ちのキー（`focus` と当たりのキー）は、決まるまで読む・書く実装を main に入れない。
+- ネットワーク通信・API キー・費用：MVP はプラグイン自身は通信せず、API キーも持たない。手元の `claude` を起動する機能は、起動のたびに何を渡しどこに書くかを見せて押してもらう（明示の opt-in）。B の `claude` には Web の読み取り（WebSearch・WebFetch）を許す（本人決定 2026-11-28。Vault の中身が外に出うる危険は本人が受け入れた）。許すのは読み取りだけで、`mcp__*`・`Bash` は禁じる。LLM の API を直接呼ぶ機能は、設定で opt-in、鍵は設定に置きログやノートに書かない、費用の目安を見せる。細かい仕様は `docs/architecture.md` の「Claude Code に頼む（B）の仕様」。
 - `isDesktopOnly` は `false`。Node を使う機能（`child_process` など）は `Platform.isDesktopApp` の分岐の中だけで登録し、`require` もその中で呼ぶ。モバイルでは隠す。
