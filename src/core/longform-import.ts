@@ -15,6 +15,8 @@ export interface SceneNote {
 	order: unknown;
 	/** frontmatter に `longform:` を持つ（どれかの Longform の索引）。索引には書かない。 */
 	isLongformIndex: boolean;
+	/** `root: true`（ほかの木の根）。根には parent を書かない。 */
+	root: boolean;
 }
 
 export interface ImportInput {
@@ -33,7 +35,9 @@ export type SkipReason
 		| { kind: 'has-parent'; link: string | null }
 		| { kind: 'duplicate' }
 		/** scenes に索引のノートそのものが載っている。索引には書かない。 */
-		| { kind: 'index' };
+		| { kind: 'index' }
+		/** 既にイシューツリーの根（`root: true`）。 */
+		| { kind: 'root' };
 
 export interface SkippedScene {
 	name: string;
@@ -81,7 +85,8 @@ const MAX_FILE_BYTES = 255;
 /**
  * 根の名前を決める。前の取り込みの続きかは、scenes の取り込むノートの parent で見る。
  * 1. 枝のフォルダの根のノートを指すノートがあれば、その根の続き（いくつかあれば、指すノートの多い根）。
- * 2. 無ければ、解けないフォルダ無しのリンク（取り込みが書く `[[根の名前]]`）が 1 種類だけのとき、根を作る前に止まった取り込みの続き。
+ * 2. 無ければ、最初に書くノートの parent が解けないフォルダ無しのリンク T（取り込みが書く `[[根の名前]]`）で、
+ *    ほかの解けないリンクもみな T のとき、根を作る前に止まった取り込みの続き。
  * どちらでもなければ新しく取り込む。手で付けた解けない親を続きと見違えたときのために、画面で「新しく取り込む」も選べる。
  */
 export function chooseRoot(input: ImportInput): RootChoice {
@@ -107,9 +112,12 @@ export function chooseRoot(input: ImportInput): RootChoice {
 		return { kind: 'continue', name: noteName(link), link: `[[${link}]]`, existingPath: path };
 	}
 
-	const pending = links.filter(({ link, resolvedPath }) => resolvedPath === null && !link.includes('/'));
-	const [first] = pending;
-	if (first && pending.every(({ link }) => nameKey(link) === nameKey(first.link))) {
+	// 取り込みは scenes の順に書くので、止まった取り込みでも、最初に書くノート（手で付けた解ける親を持つノートは書かないので
+	// 飛ばす）は書けている。その parent が解けないフォルダ無しのリンク T で、ほかの解けないリンクもみな T なら続き。
+	const kept = paths.filter((path) => skipReason(path === index.indexPath, notes.get(path), false) === null);
+	const first = kept.map((path) => notes.get(path)?.parent).find((parent) => !parent || parent.resolvedPath === null);
+	const unresolved = links.filter(({ resolvedPath }) => resolvedPath === null);
+	if (first?.link && !first.link.includes('/') && unresolved.every(({ link }) => nameKey(link) === nameKey(first.link!))) {
 		return { kind: 'continue', name: noteName(first.link), link: `[[${first.link}]]`, existingPath: null };
 	}
 	return newRoot(input);
@@ -204,6 +212,7 @@ function skipReason(isIndex: boolean, note: SceneNote | undefined, repeated: boo
 	if (isIndex || note?.isLongformIndex) return { kind: 'index' };
 	if (!note) return { kind: 'missing' };
 	if (note.hasType && note.type !== 'issue-tree') return { kind: 'other-type', type: String(note.type) };
+	if (note.root) return { kind: 'root' };
 	return repeated ? { kind: 'duplicate' } : null;
 }
 

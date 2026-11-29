@@ -13,7 +13,8 @@ export function vaultNoteIndex(app: App): NoteIndex {
 /** `parent` の読み。リンクの文字列は metadata cache が frontmatter から拾ったものを、Obsidian と同じく解く。 */
 export function readParentLink(app: App, file: TFile, cache: CachedMetadata | null, vault: NoteIndex): ParentLink {
 	const frontmatter = cache?.frontmatter;
-	if (!frontmatter || !('parent' in frontmatter)) return { kind: 'none' };
+	// テンプレートに残った空の `parent:` は、無いのと同じ。
+	if (!frontmatter || frontmatter.parent === undefined || frontmatter.parent === null || frontmatter.parent === '') return { kind: 'none' };
 	// ただの文字列や配列は frontmatterLinks に key: 'parent' で出ない。見出し（#…）はリンク先に含めない。
 	const ref = cache.frontmatterLinks?.find((candidate) => candidate.key === 'parent');
 	if (ref === undefined) return { kind: 'not-a-link' };

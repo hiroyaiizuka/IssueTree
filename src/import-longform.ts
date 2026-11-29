@@ -75,6 +75,7 @@ class ImportModal extends Modal {
 				type: frontmatter.type,
 				order: frontmatter.order,
 				isLongformIndex: 'longform' in frontmatter,
+				root: frontmatter.root === true,
 				parent: parent.kind === 'none'
 					? null
 					: parent.kind === 'link' ? { link: parent.link, resolvedPath: parent.resolvedPath } : { link: null, resolvedPath: null },
@@ -181,8 +182,9 @@ class ImportModal extends Modal {
 	/** ノートを先に書き、根を最後に作る。途中で止まっても、もう一度打てば続きから終わる。 */
 	private async run(): Promise<void> {
 		if (this.running) return;
-		// プレビューの後に Vault が変わっていれば、新しい中身で見せ直す。
+		// プレビューの後に Vault が変わっていれば、新しい中身で見せ直す。続きか新しくかも決め直す（利用者が選んだ「新しく」は保つ）。
 		this.input = this.readInput();
+		if (this.choice.kind === 'continue') this.choice = chooseRoot(this.input);
 		const plan = this.plan();
 		if (JSON.stringify(plan) !== this.shownPlan) {
 			new Notice(t.importChanged);
@@ -199,7 +201,8 @@ class ImportModal extends Modal {
 				if (!file) continue;
 				await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 					// 書く直前のファイルの中身で確かめ直す（cache は遅れて変わる）。
-					if ('parent' in frontmatter || 'longform' in frontmatter || frontmatter.root === true) return;
+					const parent: unknown = frontmatter.parent;
+					if ((parent !== undefined && parent !== null && parent !== '') || 'longform' in frontmatter || frontmatter.root === true) return;
 					if ('type' in frontmatter && frontmatter.type !== 'issue-tree') return;
 					// プレビューで見せた order と違う値を黙って書き換えない。
 					const order = frontmatter.order === undefined ? null : JSON.stringify(frontmatter.order);
@@ -257,5 +260,6 @@ function skipReasonText(reason: SkipReason): string {
 		case 'has-parent': return t.skipHasParent(reason.link);
 		case 'duplicate': return t.skipDuplicate;
 		case 'index': return t.skipIndex;
+		case 'root': return t.skipRoot;
 	}
 }
