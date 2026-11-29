@@ -23,7 +23,7 @@ const IMPORTED_TREE: [number, string][] = [
 ]
 
 const modal = (page: Page) => page.locator(".modal.issue-tree-import")
-const button = (page: Page, text: string) => modal(page).locator("button", { hasText: text })
+const button = (page: Page, text: string) => modal(page).getByRole("button", { name: text, exact: true })
 const read = (vaultDir: string, note: string) => fs.readFileSync(path.join(vaultDir, note), "utf8")
 const exists = (vaultDir: string, note: string) => fs.existsSync(path.join(vaultDir, note))
 const today = () => new Date().toLocaleDateString("sv-SE")
