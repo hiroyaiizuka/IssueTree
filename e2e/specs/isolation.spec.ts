@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { expect, test } from "../fixtures"
-import { isInside, samePath } from "../obsidian/launch-spec"
+import { isInside, samePath } from "../obsidian/launch-plan"
 
 // An E2E Obsidian that ran with the real HOME recreated the owner's
 // ~/.obsidian-cli.sock and removed it on exit, cutting the owner's Obsidian

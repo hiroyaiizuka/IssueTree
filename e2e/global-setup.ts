@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process"
 import { ensureObsidian } from "./obsidian/install"
-import { assertMayOpenWindows } from "./obsidian/launch-spec"
+import { assertLocalRunAllowed } from "./obsidian/launch-plan"
 import { ensureSharedLibraries } from "./obsidian/libs"
 import { REPO_ROOT } from "./obsidian/paths"
 
@@ -9,7 +9,7 @@ import { REPO_ROOT } from "./obsidian/paths"
  * process.env, which Playwright's workers inherit.
  */
 export default async function globalSetup(): Promise<void> {
-  assertMayOpenWindows()
+  assertLocalRunAllowed()
   if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
     throw new Error(
       "Obsidian needs a display. Run under WSLg or a desktop session, or wrap the command in `xvfb-run -a`.",
