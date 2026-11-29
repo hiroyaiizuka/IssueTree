@@ -40,8 +40,8 @@ export default defineConfig(
 	},
 	...obsidianmd.configs.recommended,
 	{
-		// Unit tests run in Node and never ship to mobile.
-		files: ['tests/**/*.ts'],
+		// Tests the E2E launcher, which runs in Node and never ships to mobile.
+		files: ['tests/e2e-launch-spec.test.ts'],
 		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
 	},
 	{

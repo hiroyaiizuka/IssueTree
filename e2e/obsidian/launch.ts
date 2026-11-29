@@ -4,7 +4,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { type Browser, type Page, chromium } from "@playwright/test"
-import { buildLaunchSpec } from "./launch-spec"
+import { buildLaunchSpec, samePath } from "./launch-spec"
 import { PLUGIN_ID, REPO_ROOT, pluginArtifactsDir } from "./paths"
 
 export type ObsidianLanguage = "en" | "ja"
@@ -28,6 +28,8 @@ export interface ObsidianSession {
   vaultDir: string
   /** The home folder Obsidian runs with. */
   home: string
+  /** Date.now() just before Obsidian was spawned. */
+  launchedAt: number
   /** Console errors and uncaught page errors seen since the plugin loaded. */
   errors: string[]
   /** Every console line, for attaching to a failed test. */
@@ -59,7 +61,6 @@ function freePort(): Promise<number> {
 function prepareDirectories(workDir: string, configDir: string): string {
   const vaultDir = path.join(workDir, "vault")
   fs.rmSync(workDir, { recursive: true, force: true })
-  fs.rmSync(configDir, { recursive: true, force: true })
   fs.mkdirSync(configDir, { recursive: true })
   fs.cpSync(VAULT_TEMPLATE, vaultDir, { recursive: true })
 
@@ -103,19 +104,6 @@ function killGroup(child: ChildProcess): void {
   } catch {
     // Already gone.
   }
-}
-
-// macOS reports /private/tmp for /tmp, and Windows paths differ in case.
-function samePath(left: string, right: string): boolean {
-  const real = (p: string) => {
-    try {
-      return fs.realpathSync(p)
-    } catch {
-      return path.resolve(p)
-    }
-  }
-  const [a, b] = [real(left), real(right)]
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 async function connect(port: number): Promise<Browser> {
@@ -182,6 +170,7 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
   const vaultDir = prepareDirectories(options.workDir, spec.userDataDir)
   linkUserFonts(options.home)
 
+  const launchedAt = Date.now()
   const child = spawn(options.obsidianExecutable, spec.args, {
     detached: true,
     stdio: "ignore",
@@ -242,7 +231,7 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
         )
       })
 
-    return { page, vaultDir, home: options.home, errors, consoleLines, close }
+    return { page, vaultDir, home: options.home, launchedAt, errors, consoleLines, close }
   } catch (error) {
     await close()
     throw error

@@ -1,3 +1,4 @@
+import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
@@ -15,9 +16,16 @@ import path from "node:path"
 
 export const ALLOW_LOCAL_DISPLAY_ENV = "PLUGIN_E2E_ALLOW_LOCAL_DISPLAY"
 
+/**
+ * Inherited variables that would lead the test Obsidian, or a CLI it spawns,
+ * back to the owner's session: the desktop keyring over D-Bus, and Claude
+ * Code's config dir.
+ */
+const DROPPED_ENV = ["DBUS_SESSION_BUS_ADDRESS", "CLAUDE_CONFIG_DIR"]
+
 export interface LaunchSpecInput {
   /** The test's own home folder. Required: there is no "use the real HOME". */
-  home: string | undefined
+  home: string
   port: number
   ldLibraryPath: string
   baseEnv: NodeJS.ProcessEnv
@@ -31,6 +39,25 @@ export interface LaunchSpec {
   env: NodeJS.ProcessEnv
   /** Obsidian's config dir (obsidian.json, localStorage), inside `home`. */
   userDataDir: string
+}
+
+// macOS reports /private/tmp for /tmp, and Windows paths differ in case.
+export function samePath(left: string, right: string, platform: NodeJS.Platform = process.platform): boolean {
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p)
+    } catch {
+      return path.resolve(p)
+    }
+  }
+  const [a, b] = [real(left), real(right)]
+  return platform === "win32" || platform === "darwin" ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+/** True when `child` is strictly below `parent`. */
+export function isInside(child: string, parent: string): boolean {
+  const relative = path.relative(parent, child)
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
 }
 
 /**
@@ -54,37 +81,43 @@ export function buildLaunchSpec(input: LaunchSpecInput): LaunchSpec {
   const platform = input.platform ?? process.platform
   assertMayOpenWindows(platform, input.baseEnv)
 
-  const realHome = path.resolve(input.realHome ?? os.homedir())
   if (!input.home) {
     throw new Error("Refusing to start Obsidian with the real HOME: pass a home folder of its own.")
   }
   const home = path.resolve(input.home)
-  if (home === realHome) {
+  if (samePath(home, input.realHome ?? os.homedir(), platform)) {
     throw new Error(`Refusing to start Obsidian with the real HOME (${home}).`)
   }
+
+  const env: NodeJS.ProcessEnv = {
+    ...input.baseEnv,
+    LD_LIBRARY_PATH: input.ldLibraryPath,
+    // Everything that locates a per-user file (the CLI socket, caches,
+    // settings) points inside the test's home. XDG_RUNTIME_DIR is left alone:
+    // it holds the display's sockets.
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    XDG_DATA_HOME: path.join(home, ".local", "share"),
+    XDG_STATE_HOME: path.join(home, ".local", "state"),
+    XDG_CACHE_HOME: path.join(home, ".cache"),
+    APPDATA: path.join(home, "AppData", "Roaming"),
+    LOCALAPPDATA: path.join(home, "AppData", "Local"),
+  }
+  for (const key of DROPPED_ENV) delete env[key]
 
   const userDataDir = path.join(home, ".config", "obsidian")
   return {
     args: [
       "--no-sandbox",
-      // macOS: keep Chromium away from the login keychain and its prompt.
+      // Keep Chromium out of the owner's keyring: the login keychain on
+      // macOS, GNOME Keyring / KWallet on Linux.
       "--use-mock-keychain",
+      "--password-store=basic",
       `--user-data-dir=${userDataDir}`,
       `--remote-debugging-port=${input.port}`,
     ],
-    env: {
-      ...input.baseEnv,
-      LD_LIBRARY_PATH: input.ldLibraryPath,
-      // Everything that can locate a per-user file (the CLI socket, caches,
-      // settings) points inside the test's home.
-      HOME: home,
-      USERPROFILE: home,
-      XDG_CONFIG_HOME: path.join(home, ".config"),
-      XDG_DATA_HOME: path.join(home, ".local", "share"),
-      XDG_CACHE_HOME: path.join(home, ".cache"),
-      APPDATA: path.join(home, "AppData", "Roaming"),
-      LOCALAPPDATA: path.join(home, "AppData", "Local"),
-    },
+    env,
     userDataDir,
   }
 }
