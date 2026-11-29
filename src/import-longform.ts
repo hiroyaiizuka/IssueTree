@@ -1,4 +1,4 @@
-import { type App, Modal, moment, Notice, normalizePath, Setting, type TFile } from 'obsidian';
+import { type App, getFrontMatterInfo, Modal, moment, Notice, normalizePath, parseYaml, Setting, type TFile } from 'obsidian';
 import { isIssueTreeNote } from './core/issue-tree';
 import { type LongformIndex, scenePath } from './core/longform-index';
 import {
@@ -6,6 +6,7 @@ import {
 	newRoot,
 	type ImportInput,
 	type ImportPlan,
+	type NoteWrite,
 	planImport,
 	type RootChoice,
 	type SceneNote,
@@ -195,47 +196,72 @@ class ImportModal extends Modal {
 		this.running = true;
 		const { vault, fileManager } = this.app;
 		let written = 0;
-		try {
-			for (const write of plan.writes) {
-				const file = vault.getFileByPath(write.path);
-				if (!file) continue;
+		// プレビューの後に変わった・読めなかったノートは書かずに飛ばし、最後に知らせる（1 枚のせいで全体を止めない）。
+		const left: string[] = [];
+		for (const write of plan.writes) {
+			const file = vault.getFileByPath(write.path);
+			try {
+				// processFrontMatter は何も変えなくてもファイルを書き直すので、書かないノートは先に読んで外す。
+				const current: unknown = file && parseYaml(getFrontMatterInfo(await vault.read(file)).frontmatter);
+				if (!file || !stillWritable(isRecord(current) ? current : {}, write)) {
+					left.push(write.name);
+					continue;
+				}
 				await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-					// 書く直前のファイルの中身で確かめ直す（cache は遅れて変わる）。
-					const parent: unknown = frontmatter.parent;
-					if ((parent !== undefined && parent !== null && parent !== '') || 'longform' in frontmatter || frontmatter.root === true) return;
-					if ('type' in frontmatter && frontmatter.type !== 'issue-tree') return;
-					// プレビューで見せた order と違う値を黙って書き換えない。
-					const order = frontmatter.order === undefined ? null : JSON.stringify(frontmatter.order);
-					if (order !== null && order !== (write.replacesOrder ?? JSON.stringify(write.order))) return;
+					if (!stillWritable(frontmatter, write)) return;
 					frontmatter.parent = write.parent;
 					frontmatter.order = write.order;
 					if (!('type' in frontmatter)) frontmatter.type = 'issue-tree';
 					written += 1;
 				});
+			} catch (error) {
+				console.warn(`IssueTree: could not import ${write.path}`, error);
+				left.push(write.name);
 			}
-			if (plan.createRoot && !vault.getAbstractFileByPath(plan.rootPath)) {
+		}
+		const branchCount = written + plan.imported.length;
+		try {
+			// 子の無い根は作らない。
+			if (plan.createRoot && branchCount > 0 && !vault.getAbstractFileByPath(plan.rootPath)) {
 				const folder = parentFolder(plan.rootPath);
 				if (folder !== '' && !vault.getFolderByPath(folder)) await vault.createFolder(folder);
 				await vault.create(normalizePath(plan.rootPath), rootNote());
 			}
 		} catch (error) {
-			console.error('IssueTree: the import stopped', error);
+			console.error('IssueTree: could not create the root note', error);
 			new Notice(t.importFailed);
 			this.running = false;
 			this.input = this.readInput();
 			this.renderPreview();
 			return;
 		}
-		this.renderFinished(written + plan.imported.length);
+		this.renderFinished(branchCount, left);
 	}
 
-	private renderFinished(branchCount: number): void {
+	private renderFinished(branchCount: number, left: string[]): void {
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createDiv({ cls: 'issue-tree-import-finished', text: t.importFinished(branchCount) });
+		contentEl.createDiv({ cls: 'issue-tree-import-finished', text: branchCount > 0 ? t.importFinished(branchCount) : t.importNothing });
+		if (left.length > 0) {
+			contentEl.createEl('p', { cls: 'issue-tree-import-problem', text: t.importLeft(left.join('、')) });
+		}
 		new Setting(contentEl).addButton((button) => button.setButtonText(t.close).setCta().onClick(() => this.close()));
 		new Notice(t.importFinished(branchCount));
 	}
+}
+
+/** 書く直前の frontmatter で、プレビューのとおりに書いてよいかを確かめ直す（cache は遅れて変わる）。 */
+function stillWritable(frontmatter: Record<string, unknown>, write: NoteWrite): boolean {
+	const parent = frontmatter.parent;
+	if ((parent !== undefined && parent !== null && parent !== '') || 'longform' in frontmatter || frontmatter.root === true) return false;
+	if ('type' in frontmatter && frontmatter.type !== 'issue-tree') return false;
+	// プレビューで見せた order と違う値を黙って書き換えない。
+	const order = frontmatter.order === undefined ? null : JSON.stringify(frontmatter.order);
+	return order === null || order === (write.replacesOrder ?? JSON.stringify(write.order));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** 新しく作る根のノート。契約で「判断根拠にしない」既定値を書く（オーナー承認 2026-11-29、#33）。 */

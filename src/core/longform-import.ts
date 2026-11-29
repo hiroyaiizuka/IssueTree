@@ -92,8 +92,8 @@ const MAX_FILE_BYTES = 255;
 export function chooseRoot(input: ImportInput): RootChoice {
 	const { index, notes } = input;
 	const paths = [...new Set(index.scenes.map((scene) => scenePath(index, scene.title)))];
-	const links = paths
-		.filter((path) => skipReason(path === index.indexPath, notes.get(path), false) === null)
+	const kept = paths.filter((path) => skipReason(path === index.indexPath, notes.get(path), false) === null);
+	const links = kept
 		.flatMap((path) => {
 			const parent = notes.get(path)?.parent;
 			return parent?.link ? [{ link: parent.link, resolvedPath: parent.resolvedPath }] : [];
@@ -114,7 +114,6 @@ export function chooseRoot(input: ImportInput): RootChoice {
 
 	// 取り込みは scenes の順に書くので、止まった取り込みでも、最初に書くノート（手で付けた解ける親を持つノートは書かないので
 	// 飛ばす）は書けている。その parent が解けないフォルダ無しのリンク T で、ほかの解けないリンクもみな T なら続き。
-	const kept = paths.filter((path) => skipReason(path === index.indexPath, notes.get(path), false) === null);
 	const first = kept.map((path) => notes.get(path)?.parent).find((parent) => !parent || parent.resolvedPath === null);
 	const unresolved = links.filter(({ resolvedPath }) => resolvedPath === null);
 	if (first?.link && !first.link.includes('/') && unresolved.every(({ link }) => nameKey(link) === nameKey(first.link!))) {

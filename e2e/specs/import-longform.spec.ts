@@ -166,6 +166,23 @@ test("an import that stopped half way finishes from where it stopped, with one r
   await expect.poll(() => branches(page)).toEqual(IMPORTED_TREE)
 })
 
+test("a note it cannot read is left as it is and reported, and the rest is imported", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  const broken = path.join(vaultDir, TREE, "資料1 調査レポート.md")
+  fs.writeFileSync(broken, "---\nstatus: [draft\nupdated: 2026-11-21\n---\n\n本文\n")
+  const before = fs.readFileSync(broken, "utf8")
+
+  await openNote(page, INDEX)
+  await runCommand(page, COMMAND)
+  await importTree(page)
+  await expect(modal(page)).toContainText("8 branches have no hypothesis yet")
+  await expect(modal(page).locator(".issue-tree-import-problem")).toContainText("資料1 調査レポート")
+  await button(page, "Close").click()
+
+  expect(fs.readFileSync(broken, "utf8")).toBe(before)
+  expect(exists(vaultDir, ROOT)).toBe(true)
+})
+
 test("a note with the title's name elsewhere gets \" 2\" in the field, and a taken name cannot be imported", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
   await page.evaluate(async (tree) => {
