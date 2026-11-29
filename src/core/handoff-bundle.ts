@@ -1,14 +1,12 @@
 import { type IssueTree, type IssueTreeNode, trailTo } from './issue-tree';
 
 // 枝を AI に渡す束（docs/product-plan.md の「渡す束の形」）。A のクリップボードと B の `claude -p` が共用する。
-// 木の型だけを見て、保存形式は知らない。置き場と索引の場所は、木の持ち方を知る呼び出し側が渡す。
+// 木の型だけを見て、保存形式は知らない。置き場は、木の持ち方を知る呼び出し側が渡す。
 
-/** AI が新しいノートを書く場所と、触らせない索引。 */
+/** AI が新しいノートを書く場所。 */
 export interface HandoffDestination {
 	/** 新しいノートを書くフォルダ（Vault の根は ''）。 */
 	folder: string;
-	/** 木の索引のノートのパス。 */
-	indexPath: string;
 }
 
 export interface HandoffBundleInput {
@@ -68,11 +66,11 @@ function outline(nodes: IssueTreeNode[], branch: IssueTreeNode, prefix: string, 
 	});
 }
 
-function returnShape({ folder: vaultFolder, indexPath }: HandoffDestination): string[] {
+function returnShape({ folder: vaultFolder }: HandoffDestination): string[] {
 	const folder = vaultFolder === '' ? '/' : `${vaultFolder}/`;
 	return [
 		`- **置き場**：Vault の \`${folder}\`。新しい子ノートをここに 1 枚書く。`,
-		`- **索引（\`${indexPath}\`）には触らない。ノートだけを書く。** 木への追加は IssueTree が行う。既にあるノートも書き換えない。`,
+		'- **ノートだけを書く。** 木への追加は IssueTree が行う。既にあるノートは書き換えない。',
 		'- **ファイル名**：`問い - 〈問いの短い名前〉.md`。〈問いの短い名前〉は次の規則で作る。',
 		'  - OS がファイル名に使えない文字（`/ \\ : * ? " < > |`）と、Obsidian のリンクを壊す文字（`# ^ [ ]`）は半角の空白に置き換える。',
 		'  - Unicode の NFC にそろえる。',

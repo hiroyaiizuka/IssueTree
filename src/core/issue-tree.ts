@@ -1,17 +1,18 @@
-// IssueTree 自身の木。保存形式（今は Longform の Index.md）を知らない。
+// IssueTree 自身の木。保存形式（親リンク）を知らない。組むのは parent-links.ts。
 export interface IssueTreeNode {
 	name: string;
-	/** Vault の中のノートのパス。ノートが無いこともある。 */
+	/** Vault の中のノートのパス。 */
 	path: string;
 	children: IssueTreeNode[];
+	/** `parent` のリンクが Vault の 2 枚以上のノートに当たりうる（親があいまい）。 */
+	ambiguousParent?: boolean;
 }
 
 export interface IssueTree {
 	title: string;
-	/** 木の索引のノートのパス。 */
-	indexPath: string;
-	/** 枝のノートが置かれるフォルダ（Vault の根は ''）。 */
-	branchFolder: string;
+	/** 根のノートのパス。 */
+	rootPath: string;
+	/** 根のノートの子。根のノートそのものは rootPath で持つ。 */
 	roots: IssueTreeNode[];
 }
 

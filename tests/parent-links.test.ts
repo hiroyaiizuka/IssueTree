@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import type { IssueTreeNode } from '../src/core/issue-tree';
+import { buildForest, type ParentLink, type TreeNote } from '../src/core/parent-links';
+
+const root = (path: string): TreeNote => ({ path, root: true, order: null, parent: { kind: 'none' } });
+
+/** parentPath に解ける `[[名前]]` を持つ枝。 */
+const branch = (path: string, parentPath: string, order: number | null = null, ambiguous = false): TreeNote => ({
+	path,
+	root: false,
+	order,
+	parent: { kind: 'link', link: parentPath.replace(/^.*\//, '').replace(/\.md$/, ''), resolvedPath: parentPath, ambiguous },
+});
+
+const withParent = (path: string, parent: ParentLink): TreeNote => ({ path, root: false, order: null, parent });
+
+// 名前と子だけを見る形に縮める。
+function shape(nodes: IssueTreeNode[]): unknown[] {
+	return nodes.map((node) => (node.children.length === 0 ? node.name : { [node.name]: shape(node.children) }));
+}
+
+describe('buildForest', () => {
+	const notes = [
+		root('t/読書会.md'),
+		branch('t/枝1 改善.md', 't/読書会.md', 20),
+		branch('t/枝0 何を回す.md', 't/読書会.md', 10),
+		branch('t/資料.md', 't/読書会.md'),
+		branch('t/問い - 数字.md', 't/枝1 改善.md', 20),
+		branch('t/問い - 始まる.md', 't/枝1 改善.md', 10),
+		branch('t/詰まり.md', 't/枝0 何を回す.md'),
+	];
+
+	it('nests the branches by parent and orders siblings by order', () => {
+		const [tree] = buildForest(notes).trees;
+		expect(tree?.title).toBe('読書会');
+		expect(tree?.rootPath).toBe('t/読書会.md');
+		expect(shape(tree?.roots ?? [])).toEqual([
+			{ '枝0 何を回す': ['詰まり'] },
+			{ '枝1 改善': ['問い - 始まる', '問い - 数字'] },
+			'資料',
+		]);
+	});
+
+	it('puts siblings without order after those with it, in natural name order', () => {
+		const forest = buildForest([
+			root('r.md'),
+			branch('問い 10回目.md', 'r.md'),
+			branch('問い 2回目.md', 'r.md'),
+			branch('b.md', 'r.md', 5),
+			branch('a.md', 'r.md', 5),
+			branch('z.md', 'r.md', 1.5),
+		]);
+		expect(shape(forest.trees[0]?.roots ?? [])).toEqual(['z', 'a', 'b', '問い 2回目', '問い 10回目']);
+	});
+
+	it('places a branch in its tree with the trail from the root, and the root itself', () => {
+		const forest = buildForest(notes);
+		const place = forest.place('t/問い - 数字.md');
+		expect(place?.kind).toBe('branch');
+		if (place?.kind !== 'branch') return;
+		expect(place.tree.title).toBe('読書会');
+		expect(place.trail.map((node) => node.name)).toEqual(['枝1 改善', '問い - 数字']);
+		expect(forest.place('t/読書会.md')?.kind).toBe('root');
+		expect(forest.place('Welcome.md')).toBeNull();
+	});
+
+	it('shows only the tree of the open note when the vault has two roots', () => {
+		const forest = buildForest([...notes, root('u/別の木.md'), branch('u/別の枝.md', 'u/別の木.md')]);
+		expect(forest.trees.map((tree) => tree.title)).toEqual(['読書会', '別の木']);
+		const place = forest.place('u/別の枝.md');
+		expect(place?.kind === 'branch' && place.tree.title).toBe('別の木');
+		expect(place?.kind === 'branch' && shape(place.tree.roots)).toEqual(['別の枝']);
+	});
+
+	it('reads a note with both root and parent as a root', () => {
+		const forest = buildForest([{ ...branch('r.md', 'x.md'), root: true }, branch('x.md', 'r.md')]);
+		expect(forest.place('r.md')?.kind).toBe('root');
+		expect(shape(forest.trees[0]?.roots ?? [])).toEqual(['x']);
+	});
+
+	it('marks a branch whose parent is ambiguous, keeping it where Obsidian resolved it', () => {
+		const forest = buildForest([root('r.md'), branch('a.md', 'r.md'), branch('child.md', 'a.md', null, true)]);
+		expect(forest.trees[0]?.roots[0]?.children[0]).toEqual({ name: 'child', path: 'child.md', children: [], ambiguousParent: true });
+		expect(forest.trees[0]?.roots[0]?.ambiguousParent).toBeUndefined();
+	});
+
+	describe('branches without a parent', () => {
+		const orphanOf = (extra: TreeNote[], path: string) => {
+			const place = buildForest([root('r.md'), ...extra]).place(path);
+			if (place?.kind !== 'orphan') throw new Error(`${path} is ${place?.kind ?? 'not a tree note'}`);
+			return place;
+		};
+
+		it('says so for a note without parent, keeping its children under it', () => {
+			const place = orphanOf([withParent('a.md', { kind: 'none' }), branch('b.md', 'a.md')], 'a.md');
+			expect(place.reason).toEqual({ kind: 'no-parent' });
+			expect(shape([place.node])).toEqual([{ a: ['b'] }]);
+		});
+
+		it('says so for a parent that is not a link', () => {
+			expect(orphanOf([withParent('a.md', { kind: 'not-a-link' })], 'a.md').reason).toEqual({ kind: 'not-a-link' });
+		});
+
+		it('names the link that does not resolve, as after the parent note is deleted', () => {
+			const place = orphanOf([
+				withParent('a.md', { kind: 'link', link: '消した枝', resolvedPath: null, ambiguous: false }),
+				branch('b.md', 'a.md'),
+			], 'a.md');
+			expect(place.reason).toEqual({ kind: 'unresolved', link: '消した枝' });
+			expect(shape([place.node])).toEqual([{ a: ['b'] }]);
+		});
+
+		it('names the note when the parent resolves to a note that is not an issue tree note', () => {
+			const place = orphanOf([withParent('a.md', { kind: 'link', link: 'メモ', resolvedPath: 'notes/メモ.md', ambiguous: false })], 'a.md');
+			expect(place.reason).toEqual({ kind: 'not-issue-tree', link: 'メモ', name: 'メモ' });
+		});
+
+		it('names the ancestor for a note below a branch without a parent', () => {
+			const place = orphanOf([withParent('a.md', { kind: 'none' }), branch('b.md', 'a.md'), branch('c.md', 'b.md')], 'c.md');
+			expect(place.reason).toEqual({ kind: 'orphan-ancestor', ancestor: 'a' });
+		});
+
+		it('stops on a loop and shows every note in it, and below it, as without a parent', () => {
+			const loop = [branch('a.md', 'b.md'), branch('b.md', 'a.md'), branch('c.md', 'a.md')];
+			const forest = buildForest([root('r.md'), ...loop]);
+			expect(forest.trees[0]?.roots).toEqual([]);
+			for (const path of ['a.md', 'b.md', 'c.md']) {
+				expect(forest.place(path)).toMatchObject({ kind: 'orphan', reason: { kind: 'cycle' } });
+			}
+			const place = forest.place('a.md');
+			// b の子の a は 2 回目なので、そこで止まる。
+			expect(place?.kind === 'orphan' && shape([place.node])).toEqual([{ a: ['b', 'c'] }]);
+		});
+
+		it('stops on a note that is its own parent', () => {
+			expect(orphanOf([branch('a.md', 'a.md')], 'a.md').reason).toEqual({ kind: 'cycle' });
+		});
+	});
+});
