@@ -4,7 +4,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { type Browser, type Page, chromium } from "@playwright/test"
-import { buildLaunchSpec, samePath } from "./launch-spec"
+import { planLaunch, samePath } from "./launch-plan"
 import { PLUGIN_ID, REPO_ROOT, pluginArtifactsDir } from "./paths"
 
 export type ObsidianLanguage = "en" | "ja"
@@ -18,7 +18,7 @@ export interface LaunchOptions {
   /**
    * A home folder for Obsidian (and every CLI it spawns) other than the
    * user's, so a test never touches the real ~/.obsidian-cli.sock, ~/.claude
-   * and the like. Required; see launch-spec.ts.
+   * and the like. Required; see launch-plan.ts.
    */
   home: string
 }
@@ -60,8 +60,8 @@ function freePort(): Promise<number> {
 
 function prepareDirectories(workDir: string, configDir: string): string {
   const vaultDir = path.join(workDir, "vault")
-  fs.rmSync(workDir, { recursive: true, force: true })
-  fs.rmSync(configDir, { recursive: true, force: true })
+  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5 })
+  fs.rmSync(configDir, { recursive: true, force: true, maxRetries: 5 })
   fs.mkdirSync(configDir, { recursive: true })
   fs.cpSync(VAULT_TEMPLATE, vaultDir, { recursive: true })
 
@@ -162,20 +162,20 @@ function linkUserFonts(home: string): void {
 export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSession> {
   const port = await freePort()
   // Built (or refused) before anything is written or started.
-  const spec = buildLaunchSpec({
+  const plan = planLaunch({
     home: options.home,
     port,
     ldLibraryPath: options.ldLibraryPath,
     baseEnv: process.env,
   })
-  const vaultDir = prepareDirectories(options.workDir, spec.userDataDir)
+  const vaultDir = prepareDirectories(options.workDir, plan.userDataDir)
   linkUserFonts(options.home)
 
   const launchedAt = Date.now()
-  const child = spawn(options.obsidianExecutable, spec.args, {
+  const child = spawn(options.obsidianExecutable, plan.args, {
     detached: true,
     stdio: "ignore",
-    env: spec.env,
+    env: plan.env,
   })
   const onExit = () => killGroup(child)
   process.once("exit", onExit)

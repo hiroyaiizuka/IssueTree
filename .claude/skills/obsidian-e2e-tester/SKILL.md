@@ -38,7 +38,7 @@ for a run that failed or was skipped; say which tests failed and why.
   there (the window would land on the owner's screen and reach the owner's
   Obsidian CLI). `PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` lifts that only when asked
   to. Every test Obsidian runs with a home and user-data-dir of its own, with
-  no switch to turn that off (`e2e/obsidian/launch-spec.ts`).
+  no switch to turn that off (`e2e/obsidian/launch-plan.ts`).
 - **A display.** Desktop sessions and WSLg have one; elsewhere wrap the command
   in `xvfb-run -a`.
 - **No sudo needed.** The first run downloads the pinned Obsidian AppImage

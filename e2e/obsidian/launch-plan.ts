@@ -4,7 +4,7 @@ import path from "node:path"
 
 /**
  * The command line and environment the suite starts Obsidian with, kept free
- * of side effects so e2e/obsidian/launch-spec.test.ts can pin them down.
+ * of side effects so tests/launch-plan.test.ts can pin them down.
  *
  * Why this is strict: an E2E Obsidian that ran with the real HOME recreated
  * the owner's ~/.obsidian-cli.sock on every start and took it away on exit,
@@ -20,6 +20,8 @@ export const ALLOW_LOCAL_DISPLAY_ENV = "PLUGIN_E2E_ALLOW_LOCAL_DISPLAY"
  * Inherited variables that would lead the test Obsidian, or a CLI it spawns,
  * back to the owner's session or credentials: the keyring, the ssh agent,
  * Claude Code's config and keys, and Windows' other spelling of the home.
+ * ELECTRON_RUN_AS_NODE goes too: a runner started from an Electron app (Orca,
+ * VS Code) inherits it, and it would start Obsidian as plain Node.
  */
 const DROPPED_ENV = [
   "GNOME_KEYRING_CONTROL",
@@ -29,9 +31,10 @@ const DROPPED_ENV = [
   "CLAUDE_CODE_OAUTH_TOKEN",
   "HOMEDRIVE",
   "HOMEPATH",
+  "ELECTRON_RUN_AS_NODE",
 ]
 
-export interface LaunchSpecInput {
+export interface LaunchInput {
   /** The test's own home folder. Required: there is no "use the real HOME". */
   home: string
   port: number
@@ -42,7 +45,7 @@ export interface LaunchSpecInput {
   realHomes?: string[]
 }
 
-export interface LaunchSpec {
+export interface LaunchPlan {
   args: string[]
   env: NodeJS.ProcessEnv
   /** Obsidian's config dir (obsidian.json, localStorage), inside `home`. */
@@ -73,7 +76,7 @@ export function isInside(child: string, parent: string): boolean {
  * the test window lands on the owner's screen. Linux (CI under xvfb, cloud
  * sessions) is where the suite runs.
  */
-export function assertMayOpenWindows(
+export function assertLocalRunAllowed(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
@@ -85,9 +88,9 @@ export function assertMayOpenWindows(
   )
 }
 
-export function buildLaunchSpec(input: LaunchSpecInput): LaunchSpec {
+export function planLaunch(input: LaunchInput): LaunchPlan {
   const platform = input.platform ?? process.platform
-  assertMayOpenWindows(platform, input.baseEnv)
+  assertLocalRunAllowed(platform, input.baseEnv)
 
   if (!input.home) {
     throw new Error("Refusing to start Obsidian with the real HOME: pass a home folder of its own.")
