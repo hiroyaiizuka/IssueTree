@@ -211,6 +211,7 @@ class ImportModal extends Modal {
 			console.error('IssueTree: the import stopped', error);
 			new Notice(t.importFailed);
 			this.running = false;
+			this.input = this.readInput();
 			this.renderPreview();
 			return;
 		}
@@ -247,5 +248,6 @@ function skipReasonText(reason: SkipReason): string {
 		case 'other-type': return t.skipOtherType(reason.type);
 		case 'has-parent': return t.skipHasParent(reason.link);
 		case 'duplicate': return t.skipDuplicate;
+		case 'index': return t.skipIndex;
 	}
 }

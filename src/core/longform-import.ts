@@ -29,7 +29,9 @@ export type SkipReason
 	= | { kind: 'missing' }
 		| { kind: 'other-type'; type: string }
 		| { kind: 'has-parent'; link: string | null }
-		| { kind: 'duplicate' };
+		| { kind: 'duplicate' }
+		/** scenes に索引のノートそのものが載っている。索引には書かない。 */
+		| { kind: 'index' };
 
 export interface SkippedScene {
 	name: string;
@@ -118,21 +120,22 @@ export function planImport(input: ImportInput, choice: RootChoice, typedName?: s
 
 	const parents = sceneParents(index.scenes);
 	const paths = index.scenes.map((scene) => scenePath(index, scene.title));
-	const firstAt = paths.map((path) => paths.indexOf(path));
+	const firstOf = new Map<string, number>();
+	paths.forEach((path, i) => {
+		if (!firstOf.has(path)) firstOf.set(path, i);
+	});
+	const firstAt = paths.map((path) => firstOf.get(path)!);
 	const skipped: SkippedScene[] = [];
 	// 位置ごとに、木に入れるか。2 回目以降の位置は入れない。
 	const kept = index.scenes.map((scene, i) => {
-		const note = notes.get(paths[i]!);
-		const reason: SkipReason | null = !note
-			? { kind: 'missing' }
-			: note.hasType && note.type !== 'issue-tree'
-				? { kind: 'other-type', type: String(note.type) }
-				: firstAt[i] !== i ? { kind: 'duplicate' } : null;
+		const reason = skipReason(paths[i] === index.indexPath, notes.get(paths[i]!), firstAt[i] !== i);
 		if (reason) skipped.push({ name: scene.title, reason });
 		return reason === null;
 	});
-	// 2 回目以降の位置の子は、そのノート（最初の位置）の下に入る。
-	const keptAsParent = (i: number) => kept[firstAt[i]!]!;
+	// 手で付けた別の親を持つノートは、この取り込みの木に入らないので、その子の親にしない。
+	const foreignParent = new Set<number>();
+	// 2 回目以降の位置の子は、そのノート（最初の位置）の下に入る。scenes では親が子より前にあるので、親の分は決まっている。
+	const keptAsParent = (i: number) => kept[firstAt[i]!]! && !foreignParent.has(firstAt[i]!);
 
 	const childCount = new Map<string, number>();
 	const writes: NoteWrite[] = [];
@@ -160,7 +163,10 @@ export function planImport(input: ImportInput, choice: RootChoice, typedName?: s
 				? parentPath === null && createRoot && note.parent.link !== null && nameKey(`[[${note.parent.link}]]`) === nameKey(rootLink)
 				: resolvedPath === key;
 			if (same) imported.push(scene.title);
-			else skipped.push({ name: scene.title, reason: { kind: 'has-parent', link: note.parent.link } });
+			else {
+				foreignParent.add(i);
+				skipped.push({ name: scene.title, reason: { kind: 'has-parent', link: note.parent.link } });
+			}
 			return;
 		}
 		const replacesOrder = note.order === undefined || note.order === order ? null : JSON.stringify(note.order);
@@ -181,6 +187,14 @@ export function planImport(input: ImportInput, choice: RootChoice, typedName?: s
 	};
 }
 
+/** そのノートを書かずに飛ばす理由。飛ばさないなら null。 */
+function skipReason(isIndex: boolean, note: SceneNote | undefined, repeated: boolean): SkipReason | null {
+	if (isIndex) return { kind: 'index' };
+	if (!note) return { kind: 'missing' };
+	if (note.hasType && note.type !== 'issue-tree') return { kind: 'other-type', type: String(note.type) };
+	return repeated ? { kind: 'duplicate' } : null;
+}
+
 /**
  * 根のノートの名前。「問いを子として足す」と同じ規則（docs/requirements.md の 4.1）で、接頭辞は付けない。
  * 使えない文字を空白に置き換え、NFC にそろえ、長すぎれば書記素の切れ目で切る。
@@ -190,15 +204,17 @@ export function rootNameFrom(text: string): string {
 	const [, base = text, suffix = ''] = /^(.*?)( \d+)?$/su.exec(text.trimEnd()) ?? [];
 	const replaced = base.replace(/[/\\:*?"<>|#^[\]]/g, ' ').normalize('NFC');
 	const graphemes = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(replaced)].map((s) => s.segment);
-	// 末尾に付ける ` 99` と拡張子の分を残す。
-	const budget = MAX_FILE_BYTES - new TextEncoder().encode(' 99.md').length;
+	// 末尾の番号（無ければ、後で付けうる ` 99`）と拡張子の分を残す。
+	const encoder = new TextEncoder();
+	const budget = MAX_FILE_BYTES - encoder.encode(`${suffix === '' ? ' 99' : suffix}.md`).length;
 	let name = '';
 	let chars = 0;
+	let bytes = 0;
 	for (const grapheme of graphemes) {
-		const next = name + grapheme;
 		chars += [...grapheme].length;
-		if (chars > MAX_NAME_CHARS || new TextEncoder().encode(next).length > budget) break;
-		name = next;
+		bytes += encoder.encode(grapheme).length;
+		if (chars > MAX_NAME_CHARS || bytes > budget) break;
+		name += grapheme;
 	}
 	name = name.trim().replace(/^\.+|\.+$/g, '').trim();
 	return `${name === '' ? '問い' : name}${suffix}`;

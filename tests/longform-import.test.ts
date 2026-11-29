@@ -222,6 +222,17 @@ describe('planImport', () => {
 		expect(plan.skipped.map((scene) => scene.reason.kind)).toEqual(['missing', 'other-type']);
 	});
 
+	it('does not hang children under a note that keeps a hand-made parent, and never writes the index itself', () => {
+		const notes = ownerNotes();
+		notes.枝0 = { hasType: false, type: undefined, parent: { link: 'Elsewhere', resolvedPath: 'other/Elsewhere.md' }, order: undefined };
+		const input = inputOf([...OWNER_SCENES, 'Index'], { ...notes, Index: { ...plain, hasType: false } });
+		const plan = planImport(input, chooseRoot(input));
+		expect(plan.writes.filter((write) => ['詰まり', '告知'].includes(write.name)).map((write) => [write.parent, write.reattachedFrom]))
+			.toEqual([['[[読書会の集客]]', '枝0'], ['[[読書会の集客]]', '枝0']]);
+		expect(plan.writes.map((write) => write.path)).not.toContain(`${FOLDER}/Index.md`);
+		expect(plan.skipped).toContainEqual({ name: 'Index', reason: { kind: 'index' } });
+	});
+
 	it('blocks a typed root name that another note has, and cleans the name it uses', () => {
 		const input = inputOf(OWNER_SCENES, ownerNotes(), ['archive/取り込んだ木.md']);
 		expect(planImport(input, chooseRoot(input), '取り込んだ木').nameTaken).toBe(true);
@@ -240,8 +251,11 @@ describe('rootNameFrom', () => {
 		expect(rootNameFrom('///')).toBe('問い');
 	});
 
-	it('keeps the " 2" that avoids a taken name when it cuts a long name', () => {
+	it('keeps the " 2" that avoids a taken name when it cuts a long name, within 255 bytes', () => {
 		expect(rootNameFrom(`${'あ'.repeat(90)} 2`)).toBe(`${'あ'.repeat(80)} 2`);
+		const long = rootNameFrom(`${'😀'.repeat(80)} 20251129`);
+		expect(new TextEncoder().encode(`${long}.md`).length).toBeLessThanOrEqual(255);
+		expect(long.endsWith(' 20251129')).toBe(true);
 	});
 
 	it('cuts a long name at a grapheme boundary, within 80 characters and 255 bytes with " 99.md"', () => {
