@@ -60,6 +60,9 @@ export function readForest(app: App): { forest: ParentLinkForest; signatures: Ma
 
 /** そのノートを枝として持つ木。根や木の外のノートでは null。 */
 export function treeListingBranch(app: App, file: TFile): IssueTree | null {
+	// コマンドの一覧を開くたびに呼ばれるので、枝になりえないノートでは Vault 全体を読まない。
+	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+	if (!isIssueTreeNote(frontmatter) || !('parent' in (frontmatter ?? {}))) return null;
 	const place = readForest(app).forest.place(file.path);
 	return place?.kind === 'branch' ? place.tree : null;
 }

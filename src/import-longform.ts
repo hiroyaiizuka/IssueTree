@@ -38,6 +38,8 @@ class ImportModal extends Modal {
 	private input: ImportInput;
 	private choice: RootChoice;
 	private typedName: string;
+	/** 見せているプレビュー。「取り込む」の直前に読み直した結果と違えば、書かずに見せ直す。 */
+	private shownPlan = '';
 	private running = false;
 
 	constructor(app: App, private readonly index: LongformIndex) {
@@ -71,6 +73,7 @@ class ImportModal extends Modal {
 			notes.set(path, {
 				hasType: 'type' in frontmatter,
 				type: frontmatter.type,
+				order: frontmatter.order,
 				parent: parent.kind === 'none'
 					? null
 					: parent.kind === 'link' ? { link: parent.link, resolvedPath: parent.resolvedPath } : { link: null, resolvedPath: null },
@@ -134,8 +137,9 @@ class ImportModal extends Modal {
 
 	private renderLists(listEl: HTMLElement, problem: HTMLElement, importButton: HTMLButtonElement | null): void {
 		const plan = this.plan();
-		problem.setText(plan.nameTaken ? t.importNameTaken(plan.rootName) : '');
-		if (importButton) importButton.disabled = plan.nameTaken || this.running;
+		this.shownPlan = JSON.stringify(plan);
+		problem.setText(plan.nameTaken ? t.importNameTaken(plan.rootName) : plan.canImport ? '' : t.importNothing);
+		if (importButton) importButton.disabled = !plan.canImport || this.running;
 
 		listEl.empty();
 		listEl.createEl('p', {
@@ -148,7 +152,8 @@ class ImportModal extends Modal {
 		for (const write of plan.writes) {
 			const item = writes.createEl('li', { attr: { 'data-name': write.name } });
 			item.createSpan({ cls: 'issue-tree-import-name', text: write.name });
-			const keys = [`parent: "${write.parent}"`, `order: ${write.order}`, ...(write.addType ? ['type: issue-tree'] : [])];
+			const order = write.replacesOrder === null ? `order: ${write.order}` : `order: ${write.replacesOrder} → ${write.order}`;
+			const keys = [`parent: "${write.parent}"`, order, ...(write.addType ? ['type: issue-tree'] : [])];
 			item.createSpan({ cls: 'issue-tree-import-keys', text: ` ＋ ${keys.join('、')}` });
 			if (write.reattachedFrom !== null) {
 				item.createDiv({ cls: 'issue-tree-import-reattached', text: t.importReattached(write.reattachedFrom) });
@@ -174,10 +179,12 @@ class ImportModal extends Modal {
 		// プレビューの後に Vault が変わっていれば、新しい中身で見せ直す。
 		this.input = this.readInput();
 		const plan = this.plan();
-		if (plan.nameTaken || plan.upToDate) {
+		if (JSON.stringify(plan) !== this.shownPlan) {
+			new Notice(t.importChanged);
 			this.renderPreview();
 			return;
 		}
+		if (!plan.canImport) return;
 		this.running = true;
 		const { vault, fileManager } = this.app;
 		let written = 0;
