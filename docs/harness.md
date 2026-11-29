@@ -19,8 +19,9 @@
 
 ### オーナーの Obsidian に触れない
 
-- **専用 HOME は常に使う。切る選択肢は無い。** fixture の `home` はテストごとの `testInfo.outputPath("home")`。`e2e/obsidian/launch-spec.ts` の `buildLaunchSpec` が `HOME`・`USERPROFILE`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`XDG_CACHE_HOME`・`APPDATA`・`LOCALAPPDATA` をその下に向け、`--user-data-dir` も `<home>/.config/obsidian` にする。`home` が無い・本物の HOME と同じなら起動を拒否する。
-- **手元の Mac／Windows では既定で起動しない。** テストの窓がオーナーの画面に出て、Obsidian CLI にも届くため。`global-setup` と `buildLaunchSpec` が拒否する。push して CI の `e2e` ジョブで確かめる。どうしても手元で回すときだけ `PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1`（その時も専用 HOME は必須）。
+- **専用 HOME は常に使う。切る選択肢は無い。** fixture の `home` はテストごとの `testInfo.outputPath("home")`。`e2e/obsidian/launch-spec.ts` の `buildLaunchSpec` が `HOME`・`USERPROFILE`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_CACHE_HOME`・`APPDATA`・`LOCALAPPDATA` をその下に向け、`--user-data-dir` も `<home>/.config/obsidian` にする。`home` が無い・本物の HOME と同じ（realpath と大文字小文字を見る）なら起動を拒否する。
+- 鍵束にも触れない：`--use-mock-keychain`（macOS）と `--password-store=basic`（Linux）を渡し、`DBUS_SESSION_BUS_ADDRESS` と `CLAUDE_CONFIG_DIR` は引き継がない。`XDG_RUNTIME_DIR` と `TMPDIR` は画面のソケットや OS の一時置き場なのでそのまま。
+- **手元の Mac／Windows では既定で起動しない。** テストの窓がオーナーの画面に出て、Obsidian CLI にも届くため。`global-setup` と `buildLaunchSpec` が拒否する。push して CI の `e2e` ジョブで確かめる。`PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` はこの関所だけを外す（専用 HOME は必須のまま）。今のスイートは Linux x64 の AppImage しか起動できないので、Mac で外しても先には進まない。手元の Obsidian を起動する道を足すときも、この関所を通す。
 - 固定しているテスト：`tests/e2e-launch-spec.test.ts`（引数と環境変数）と `e2e/specs/isolation.spec.ts`（Obsidian の中から `os.homedir()` を見る）。
 - 読むだけの本物の HOME：`linkUserFonts`（Linux のユーザーフォントを専用 HOME へ symlink する。本物の HOME には書かない）、`locate.ts`（`~/Applications` の Obsidian を探す）。テストを回す側（Obsidian ではない）が書くのは `~/.cache/obsidian-plugin-e2e`（Linux だけ。AppImage とライブラリの置き場。`PLUGIN_E2E_CACHE` で変えられる）。
 
