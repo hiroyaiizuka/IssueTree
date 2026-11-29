@@ -57,6 +57,13 @@ describe('planLaunch', () => {
 		expect(args).toContain('--password-store=basic');
 	});
 
+	// Started from an Electron app (Orca, VS Code), the runner inherits
+	// ELECTRON_RUN_AS_NODE=1, which would make Obsidian start as plain Node.
+	it('does not pass ELECTRON_RUN_AS_NODE on to Obsidian', () => {
+		const { env } = spec({ baseEnv: { PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1' } });
+		expect(env).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
+	});
+
 	it('keeps the user data dir inside the test home', () => {
 		const { args, userDataDir } = spec();
 		expect(isInside(userDataDir, home)).toBe(true);

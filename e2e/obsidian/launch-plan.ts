@@ -20,6 +20,8 @@ export const ALLOW_LOCAL_DISPLAY_ENV = "PLUGIN_E2E_ALLOW_LOCAL_DISPLAY"
  * Inherited variables that would lead the test Obsidian, or a CLI it spawns,
  * back to the owner's session or credentials: the keyring, the ssh agent,
  * Claude Code's config and keys, and Windows' other spelling of the home.
+ * ELECTRON_RUN_AS_NODE goes too: a runner started from an Electron app (Orca,
+ * VS Code) inherits it, and it would start Obsidian as plain Node.
  */
 const DROPPED_ENV = [
   "GNOME_KEYRING_CONTROL",
@@ -29,6 +31,7 @@ const DROPPED_ENV = [
   "CLAUDE_CODE_OAUTH_TOKEN",
   "HOMEDRIVE",
   "HOMEPATH",
+  "ELECTRON_RUN_AS_NODE",
 ]
 
 export interface LaunchInput {

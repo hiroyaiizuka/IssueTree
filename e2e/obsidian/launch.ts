@@ -60,8 +60,8 @@ function freePort(): Promise<number> {
 
 function prepareDirectories(workDir: string, configDir: string): string {
   const vaultDir = path.join(workDir, "vault")
-  fs.rmSync(workDir, { recursive: true, force: true })
-  fs.rmSync(configDir, { recursive: true, force: true })
+  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5 })
+  fs.rmSync(configDir, { recursive: true, force: true, maxRetries: 5 })
   fs.mkdirSync(configDir, { recursive: true })
   fs.cpSync(VAULT_TEMPLATE, vaultDir, { recursive: true })
 

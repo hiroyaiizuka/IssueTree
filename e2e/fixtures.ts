@@ -20,7 +20,7 @@ export const test = base.extend<Fixtures>({
   language: ["en", { option: true }],
   home: async ({}, use, testInfo) => {
     const dir = testInfo.outputPath("home")
-    fs.rmSync(dir, { recursive: true, force: true })
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
     fs.mkdirSync(dir, { recursive: true })
     await use(dir)
   },
