@@ -53,7 +53,7 @@
 - 木の形は親リンク方式（2026-11-28 の本人決定）：`parent`・`order`・`root`。正本は `docs/architecture.md` の「木の持ち方」。
 - 当たりのキー（推奨。本人の確認待ち）：frontmatter に `hypothesis`・`kill_if`・`check_by`・`verdict`・`focus`、本文に `## 根拠`・`## 答え合わせ`・`## 次にやること`。正本は `docs/architecture.md` の「当たりのキー」。
 - AI の出す物は提案ノート（`type: issue-tree-proposal`）。正本は `docs/architecture.md` の「提案ノート」。
-- オーナーのステータス契約のキー（`status`・`canonical`・`normative`・`owner`・`visibility`・`approved_by` など）は、IssueTree は書かない。
+- オーナーのステータス契約のキー（`status`・`canonical`・`normative`・`type`・`owner`・`visibility`・`approved_by` など）は、既にあるノートでは IssueTree は書き換えない（新しく作るノートの既定値と、取り込みの `type` だけが例外）。
 
 ## MVP（0.1.0）の範囲
 
