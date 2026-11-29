@@ -1,6 +1,6 @@
 import { type App, getFrontMatterInfo, Modal, moment, Notice, normalizePath, parseYaml, Setting, type TFile } from 'obsidian';
 import { isIssueTreeNote } from './core/issue-tree';
-import { type LongformIndex, scenePath } from './core/longform-index';
+import { isRecord, type LongformIndex, scenePath } from './core/longform-index';
 import {
 	chooseRoot,
 	newRoot,
@@ -207,41 +207,52 @@ class ImportModal extends Modal {
 					left.push(write.name);
 					continue;
 				}
+				let changed = false;
 				await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 					if (!stillWritable(frontmatter, write)) return;
 					frontmatter.parent = write.parent;
 					frontmatter.order = write.order;
 					if (!('type' in frontmatter)) frontmatter.type = 'issue-tree';
-					written += 1;
+					changed = true;
 				});
+				if (changed) written += 1;
+				else left.push(write.name);
 			} catch (error) {
 				console.warn(`IssueTree: could not import ${write.path}`, error);
 				left.push(write.name);
 			}
 		}
 		const branchCount = written + plan.imported.length;
+		let rootProblem: string | null = null;
 		try {
 			// 子の無い根は作らない。
-			if (plan.createRoot && branchCount > 0 && !vault.getAbstractFileByPath(plan.rootPath)) {
+			const existing = vault.getAbstractFileByPath(plan.rootPath);
+			if (plan.createRoot && branchCount > 0 && !existing) {
 				const folder = parentFolder(plan.rootPath);
 				if (folder !== '' && !vault.getFolderByPath(folder)) await vault.createFolder(folder);
 				await vault.create(normalizePath(plan.rootPath), rootNote());
+			} else if (plan.createRoot && branchCount > 0 && !this.input.isRoot(plan.rootPath)) {
+				// プレビューの後に、根の場所に別のノートができた。書き換えずに知らせる。
+				rootProblem = t.importRootTaken(plan.rootPath);
 			}
 		} catch (error) {
 			console.error('IssueTree: could not create the root note', error);
 			new Notice(t.importFailed);
 			this.running = false;
 			this.input = this.readInput();
+			// 書いたノートは [[根の名前]] を持つので、もう一度押せば続きとして根を作る。
+			this.choice = chooseRoot(this.input);
 			this.renderPreview();
 			return;
 		}
-		this.renderFinished(branchCount, left);
+		this.renderFinished(branchCount, left, rootProblem);
 	}
 
-	private renderFinished(branchCount: number, left: string[]): void {
+	private renderFinished(branchCount: number, left: string[], rootProblem: string | null): void {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.createDiv({ cls: 'issue-tree-import-finished', text: branchCount > 0 ? t.importFinished(branchCount) : t.importNothing });
+		if (rootProblem !== null) contentEl.createEl('p', { cls: 'issue-tree-import-problem', text: rootProblem });
 		if (left.length > 0) {
 			contentEl.createEl('p', { cls: 'issue-tree-import-problem', text: t.importLeft(left.join('、')) });
 		}
@@ -258,10 +269,6 @@ function stillWritable(frontmatter: Record<string, unknown>, write: NoteWrite): 
 	// プレビューで見せた order と違う値を黙って書き換えない。
 	const order = frontmatter.order === undefined ? null : JSON.stringify(frontmatter.order);
 	return order === null || order === (write.replacesOrder ?? JSON.stringify(write.order));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** 新しく作る根のノート。契約で「判断根拠にしない」既定値を書く（オーナー承認 2026-11-29、#33）。 */
