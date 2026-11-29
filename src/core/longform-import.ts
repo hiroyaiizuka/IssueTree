@@ -13,6 +13,8 @@ export interface SceneNote {
 	parent: { link: string | null; resolvedPath: string | null } | null;
 	/** 今の `order` の値。キーが無ければ undefined。 */
 	order: unknown;
+	/** frontmatter に `longform:` を持つ（どれかの Longform の索引）。索引には書かない。 */
+	isLongformIndex: boolean;
 }
 
 export interface ImportInput {
@@ -99,9 +101,13 @@ export function chooseRoot(input: ImportInput): RootChoice {
 			return parent?.link ? [{ link: parent.link, resolvedPath: parent.resolvedPath }] : [];
 		});
 
-	const existing = links.find(({ resolvedPath }) => resolvedPath !== null
-		&& input.isRoot(resolvedPath) && parentFolder(resolvedPath) === index.branchFolder);
-	if (existing) {
+	// 枝のフォルダの根を指すノートが 1 枚でもあれば、その根の続き。手で付けた親の下から上がったノートも拾うため、全部の位置を見る。
+	const existing = paths
+		.filter((_, i) => !skips[i])
+		.map((path) => notes.get(path)?.parent)
+		.find((parent) => parent?.link && parent.resolvedPath !== null
+			&& input.isRoot(parent.resolvedPath) && parentFolder(parent.resolvedPath) === index.branchFolder);
+	if (existing?.link && existing.resolvedPath !== null) {
 		return { kind: 'continue', name: noteName(existing.link), link: `[[${existing.link}]]`, existingPath: existing.resolvedPath };
 	}
 	// 前の取り込みが書くのは、フォルダの無い `[[根の名前]]` だけ。
@@ -159,7 +165,7 @@ export function planImport(input: ImportInput, choice: RootChoice, typedName?: s
 			parent = parents[parent] ?? null;
 		}
 		const parentPath = parent === null ? null : paths[parent]!;
-		const link = parentPath === null ? rootLink : shortestLink(parentPath, vault);
+		const link = parentPath === null ? rootLink : shortestLink(parentPath, paths[i]!, vault);
 		const key = parentPath ?? rootPath;
 		const order = ((childCount.get(key) ?? 0) + 1) * 10;
 		childCount.set(key, order / 10);
@@ -199,7 +205,7 @@ export function planImport(input: ImportInput, choice: RootChoice, typedName?: s
 
 /** そのノートを書かずに飛ばす理由。飛ばさないなら null。 */
 function skipReason(isIndex: boolean, note: SceneNote | undefined, repeated: boolean): SkipReason | null {
-	if (isIndex) return { kind: 'index' };
+	if (isIndex || note?.isLongformIndex) return { kind: 'index' };
 	if (!note) return { kind: 'missing' };
 	if (note.hasType && note.type !== 'issue-tree') return { kind: 'other-type', type: String(note.type) };
 	return repeated ? { kind: 'duplicate' } : null;

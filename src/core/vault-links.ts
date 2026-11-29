@@ -30,12 +30,19 @@ export function indexNotes(paths: Iterable<string>): NoteIndex {
 
 /**
  * リンクの文字列が当たりうるノート。リンクの文字列（相対パスなら fromPath のフォルダから直したもの）が
- * パスの末尾として一致するノートを返す。完全なパスと一致するノートがあれば、Obsidian はそれに解くので、それだけを返す。
+ * パスの末尾として一致するノートを返す。完全なパス（Vault の根から。フォルダつきのリンクは fromPath のフォルダからも）と
+ * 一致するノートがあれば、Obsidian はそれに解くので、それだけを返す（両方にあれば 2 枚）。
  */
 export function linkTargets(link: string, fromPath: string, index: NoteIndex): string[] {
 	const target = nameKey(vaultLinkpath(link, fromPath));
+	const folder = nameKey(parentFolder(fromPath));
+	// フォルダつきのリンクは、リンクを持つノートのフォルダからのパスとしても読める。名前だけのリンクは末尾の一致で数える。
+	const besideSource = target.includes('/') && folder !== '' ? `${folder}/${target}` : target;
 	const candidates = index.get(target.slice(target.lastIndexOf('/') + 1)) ?? [];
-	const exact = candidates.filter((path) => nameKey(withoutExtension(path)) === target);
+	const exact = candidates.filter((path) => {
+		const key = nameKey(withoutExtension(path));
+		return key === target || key === besideSource;
+	});
 	if (exact.length > 0) return exact;
 	return candidates.filter((path) => nameKey(withoutExtension(path)).endsWith(`/${target}`));
 }
@@ -46,14 +53,14 @@ export function isAmbiguousLink(link: string, fromPath: string, index: NoteIndex
 }
 
 /**
- * Obsidian の設定によらず、そのノートに一意に解ける最短の wikilink。同じ名前が無ければ `[[名前]]`、
+ * Obsidian の設定によらず、fromPath のノートからそのノートに一意に解ける最短の wikilink。同じ名前が無ければ `[[名前]]`、
  * あれば 1 枚に決まるまでフォルダを足す。足しきった完全なパスは必ず 1 枚に決まる。
  */
-export function shortestLink(path: string, index: NoteIndex): string {
+export function shortestLink(path: string, fromPath: string, index: NoteIndex): string {
 	const segments = withoutExtension(path).split('/');
 	for (let start = segments.length - 1; start > 0; start--) {
 		const linkpath = segments.slice(start).join('/');
-		const targets = linkTargets(linkpath, '', index);
+		const targets = linkTargets(linkpath, fromPath, index);
 		if (targets.length === 1 && targets[0] === path) return `[[${linkpath}]]`;
 	}
 	return `[[${segments.join('/')}]]`;

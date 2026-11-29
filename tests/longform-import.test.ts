@@ -4,7 +4,7 @@ import { chooseRoot, type ImportInput, newRoot, planImport, rootNameFrom, type S
 import { indexNotes } from '../src/core/vault-links';
 
 const FOLDER = '読書会の集客';
-const plain: SceneNote = { hasType: true, type: 'issue-tree', parent: null, order: undefined };
+const plain: SceneNote = { hasType: true, type: 'issue-tree', parent: null, order: undefined, isLongformIndex: false };
 
 /** scenes と、ノートごとの今の frontmatter。notes に無い名前はファイルが無い。 */
 function inputOf(scenes: unknown[], notes: Record<string, SceneNote>, others: string[] = [], roots: string[] = []): ImportInput {
@@ -28,7 +28,7 @@ const ownerNotes = (): Record<string, SceneNote> => ({
 	枝1: plain,
 	始まるか: plain,
 	数字は届くか: plain,
-	資料1: { hasType: false, type: undefined, parent: null, order: undefined },
+	資料1: { hasType: false, type: undefined, parent: null, order: undefined, isLongformIndex: false },
 });
 
 const writesOf = (input: ImportInput, typedName?: string) => {
@@ -71,7 +71,7 @@ describe('chooseRoot', () => {
 
 	it('ignores the parent of a root-level note it will skip, and compares links ignoring case', () => {
 		const notes = ownerNotes();
-		notes.木の全体 = { hasType: true, type: 'moc', parent: { link: 'Home', resolvedPath: 'Home.md' }, order: undefined };
+		notes.木の全体 = { hasType: true, type: 'moc', parent: { link: 'Home', resolvedPath: 'Home.md' }, order: undefined, isLongformIndex: false };
 		notes.枝0 = { ...plain, parent: { link: 'Root', resolvedPath: null } };
 		notes.枝1 = { ...plain, parent: { link: 'root', resolvedPath: null } };
 		expect(chooseRoot(inputOf(OWNER_SCENES, notes))).toMatchObject({ kind: 'continue', name: 'Root' });
@@ -87,8 +87,8 @@ describe('chooseRoot', () => {
 
 	it('looks at notes that moved up under the root because their root-level parent is skipped', () => {
 		const notes = ownerNotes();
-		notes.枝0 = { hasType: true, type: 'moc', parent: null, order: undefined };
-		notes.木の全体 = { hasType: true, type: 'moc', parent: null, order: undefined };
+		notes.枝0 = { hasType: true, type: 'moc', parent: null, order: undefined, isLongformIndex: false };
+		notes.木の全体 = { hasType: true, type: 'moc', parent: null, order: undefined, isLongformIndex: false };
 		notes.詰まり = { ...plain, parent: { link: 'Custom', resolvedPath: null } };
 		expect(chooseRoot(inputOf(OWNER_SCENES, notes))).toMatchObject({ kind: 'continue', name: 'Custom' });
 	});
@@ -141,7 +141,7 @@ describe('planImport', () => {
 	it('skips missing notes, other types and repeats, and puts their children under the nearest kept ancestor', () => {
 		const notes = ownerNotes();
 		delete notes.枝0;
-		notes.枝1 = { hasType: true, type: 'table', parent: null, order: undefined };
+		notes.枝1 = { hasType: true, type: 'table', parent: null, order: undefined, isLongformIndex: false };
 		const input = inputOf([...OWNER_SCENES, '詰まり', ['二回目の子']], { ...notes, 二回目の子: plain });
 		const plan = planImport(input, chooseRoot(input));
 		expect(plan.skipped).toEqual([
@@ -230,7 +230,7 @@ describe('planImport', () => {
 	});
 
 	it('cannot import when every note is skipped, instead of saying it is already imported', () => {
-		const input = inputOf(['無い', '表'], { 表: { hasType: true, type: 'table', parent: null, order: undefined } });
+		const input = inputOf(['無い', '表'], { 表: { hasType: true, type: 'table', parent: null, order: undefined, isLongformIndex: false } });
 		const plan = planImport(input, chooseRoot(input));
 		expect(plan.writes).toEqual([]);
 		expect(plan.upToDate).toBe(false);
@@ -240,13 +240,30 @@ describe('planImport', () => {
 
 	it('does not hang children under a note that keeps a hand-made parent, and never writes the index itself', () => {
 		const notes = ownerNotes();
-		notes.枝0 = { hasType: false, type: undefined, parent: { link: 'Elsewhere', resolvedPath: 'other/Elsewhere.md' }, order: undefined };
+		notes.枝0 = { hasType: false, type: undefined, parent: { link: 'Elsewhere', resolvedPath: 'other/Elsewhere.md' }, order: undefined, isLongformIndex: false };
 		const input = inputOf([...OWNER_SCENES, 'Index'], { ...notes, Index: { ...plain, hasType: false } });
 		const plan = planImport(input, chooseRoot(input));
 		expect(plan.writes.filter((write) => ['詰まり', '告知'].includes(write.name)).map((write) => [write.parent, write.reattachedFrom]))
 			.toEqual([['[[読書会の集客]]', '枝0'], ['[[読書会の集客]]', '枝0']]);
 		expect(plan.writes.map((write) => write.path)).not.toContain(`${FOLDER}/Index.md`);
 		expect(plan.skipped).toContainEqual({ name: 'Index', reason: { kind: 'index' } });
+	});
+
+	it('does not write into another Longform project\'s index listed as a scene', () => {
+		const input = inputOf(['木の全体', ['別の原稿']], { 木の全体: plain, 別の原稿: { ...plain, hasType: false, isLongformIndex: true } });
+		const plan = planImport(input, chooseRoot(input));
+		expect(plan.writes.map((write) => write.name)).toEqual(['木の全体']);
+		expect(plan.skipped).toEqual([{ name: '別の原稿', reason: { kind: 'index' } }]);
+	});
+
+	it('sees an earlier import from a note that moved up under the root past a hand-parented note', () => {
+		const root = `${FOLDER}/${FOLDER}.md`;
+		const input = inputOf(['F', ['C']], {
+			F: { ...plain, parent: { link: 'Z', resolvedPath: 'z/Z.md' } },
+			C: { ...plain, parent: { link: FOLDER, resolvedPath: root } },
+		}, [], [root]);
+		expect(chooseRoot(input)).toMatchObject({ kind: 'continue', existingPath: root });
+		expect(planImport(input, chooseRoot(input))).toMatchObject({ upToDate: true, imported: ['C'] });
 	});
 
 	it('blocks a typed root name that another note has, and cleans the name it uses', () => {

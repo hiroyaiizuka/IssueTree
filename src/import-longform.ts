@@ -74,6 +74,7 @@ class ImportModal extends Modal {
 				hasType: 'type' in frontmatter,
 				type: frontmatter.type,
 				order: frontmatter.order,
+				isLongformIndex: 'longform' in frontmatter,
 				parent: parent.kind === 'none'
 					? null
 					: parent.kind === 'link' ? { link: parent.link, resolvedPath: parent.resolvedPath } : { link: null, resolvedPath: null },

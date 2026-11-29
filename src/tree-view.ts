@@ -1,4 +1,4 @@
-import { type App, debounce, ItemView, Keymap, Notice, type PaneType, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { type App, debounce, ItemView, Keymap, Notice, type PaneType, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import type { LongformIndex } from './core/longform-index';
 import type { OrphanReason, ParentLinkForest } from './core/parent-links';
@@ -67,8 +67,8 @@ export class TreeView extends ItemView {
 			if (treeSignature(cache) !== (this.signatures.get(file.path) ?? null)) this.rebuild();
 		}));
 		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
-		this.registerEvent(vault.on('rename', () => this.rebuild()));
-		this.registerEvent(vault.on('delete', () => this.rebuild()));
+		this.registerEvent(vault.on('rename', (file) => this.rebuildFor(file)));
+		this.registerEvent(vault.on('delete', (file) => this.rebuildFor(file)));
 
 		this.file = workspace.getActiveFile();
 		this.rebuild();
@@ -77,7 +77,7 @@ export class TreeView extends ItemView {
 		const wasReady = workspace.layoutReady;
 		workspace.onLayoutReady(() => {
 			if (this.leaf.view !== this) return;
-			this.registerEvent(vault.on('create', () => this.rebuild()));
+			this.registerEvent(vault.on('create', (file) => this.rebuildFor(file)));
 			if (wasReady) return;
 			this.file ??= workspace.getActiveFile();
 			this.rebuild();
@@ -86,6 +86,12 @@ export class TreeView extends ItemView {
 
 	async onClose(): Promise<void> {
 		this.refreshSoon.cancel();
+	}
+
+	/** 添付のファイルは木のリンクの解け方を変えないので、組み直さない。フォルダは中のノートごと動くので組み直す。 */
+	private rebuildFor(file: TAbstractFile): void {
+		if (file instanceof TFile && file.extension !== 'md') return;
+		this.rebuild();
 	}
 
 	private rebuild(): void {

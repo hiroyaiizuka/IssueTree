@@ -43,9 +43,17 @@ describe('isAmbiguousLink', () => {
 
 describe('shortestLink', () => {
 	it('writes the bare name when it is unique, and adds folders until it is', () => {
-		expect(shortestLink('木/問い - 誰に.md', vault)).toBe('[[問い - 誰に]]');
-		expect(shortestLink('木/枝A.md', vault)).toBe('[[木/枝A]]');
-		expect(shortestLink('木/sub/枝B.md', vault)).toBe('[[sub/枝B]]');
-		expect(shortestLink('枝B.md', vault)).toBe('[[枝B]]');
+		expect(shortestLink('木/問い - 誰に.md', 'x.md', vault)).toBe('[[問い - 誰に]]');
+		expect(shortestLink('木/枝A.md', 'x.md', vault)).toBe('[[木/枝A]]');
+		expect(shortestLink('木/sub/枝B.md', 'x.md', vault)).toBe('[[sub/枝B]]');
+		expect(shortestLink('枝B.md', 'x.md', vault)).toBe('[[枝B]]');
+	});
+
+	it('counts a path read from the folder of the note holding the link as a second target', () => {
+		const nested = indexNotes(['b/Y.md', 'a/b/Y.md', 'a/X.md']);
+		expect(linkTargets('b/Y', 'a/X.md', nested).sort()).toEqual(['a/b/Y.md', 'b/Y.md']);
+		expect(isAmbiguousLink('b/Y', 'a/X.md', nested)).toBe(true);
+		expect(isAmbiguousLink('b/Y', 'c/X.md', nested)).toBe(false);
+		expect(shortestLink('a/b/Y.md', 'a/X.md', nested)).toBe('[[a/b/Y]]');
 	});
 });
