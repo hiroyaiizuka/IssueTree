@@ -1,0 +1,226 @@
+import { type App, Modal, moment, Notice, normalizePath, Setting, type TFile } from 'obsidian';
+import { isIssueTreeNote } from './core/issue-tree';
+import type { LongformIndex } from './core/longform-index';
+import { scenePath } from './core/longform-index';
+import {
+	chooseRoot,
+	type ImportInput,
+	type ImportPlan,
+	planImport,
+	type RootChoice,
+	type SceneNote,
+	type SkipReason,
+} from './core/longform-import';
+import { parentFolder } from './core/vault-links';
+import { t } from './strings';
+import { longformIndexFor, readLongformIndexes, vaultNoteIndex } from './tree-location';
+
+/** コマンド import-longform-tree の checkCallback。Longform の索引か、その scenes に載ったノートで出す。 */
+export function importLongformCheck(app: App): (checking: boolean) => boolean {
+	return (checking) => {
+		const file = app.workspace.getActiveFile();
+		const index = file && longformIndexFor(readLongformIndexes(app), file.path);
+		if (!index) return false;
+		if (!checking) new ImportModal(app, index).open();
+		return true;
+	};
+}
+
+/** パネルの「親の無い枝」の案内から打つ。 */
+export function openImportFor(app: App, file: TFile): void {
+	const index = longformIndexFor(readLongformIndexes(app), file.path);
+	if (index) new ImportModal(app, index).open();
+}
+
+/** 取り込む前に、何をどう書くかを見せる画面。「取り込む」を押したときだけ書く。 */
+class ImportModal extends Modal {
+	private choice: RootChoice;
+	private typedName: string;
+	private running = false;
+
+	constructor(app: App, private readonly index: LongformIndex) {
+		super(app);
+		this.choice = chooseRoot(this.readInput());
+		this.typedName = this.choice.kind === 'new' ? this.choice.suggested : this.choice.name;
+	}
+
+	onOpen(): void {
+		this.modalEl.addClass('issue-tree-import');
+		this.setTitle(t.importLongformTree);
+		this.renderPreview();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+
+	private readInput(): ImportInput {
+		const { vault, metadataCache } = this.app;
+		const notes = new Map<string, SceneNote>();
+		for (const scene of this.index.scenes) {
+			const path = scenePath(this.index, scene.title);
+			const file = vault.getFileByPath(path);
+			if (!file || notes.has(path)) continue;
+			const cache = metadataCache.getFileCache(file);
+			const frontmatter = cache?.frontmatter ?? {};
+			const link = cache?.frontmatterLinks?.find((ref) => ref.key === 'parent')?.link ?? null;
+			notes.set(path, {
+				hasType: 'type' in frontmatter,
+				type: frontmatter.type,
+				parent: 'parent' in frontmatter
+					? { link, resolvedPath: link === null ? null : metadataCache.getFirstLinkpathDest(link, path)?.path ?? null }
+					: null,
+			});
+		}
+		return {
+			index: this.index,
+			notes,
+			vault: vaultNoteIndex(this.app),
+			isRoot: (path) => {
+				const file = vault.getFileByPath(path);
+				const frontmatter = file && metadataCache.getFileCache(file)?.frontmatter;
+				return isIssueTreeNote(frontmatter) && frontmatter?.root === true;
+			},
+		};
+	}
+
+	private plan(): ImportPlan {
+		return planImport(this.readInput(), this.choice, this.typedName);
+	}
+
+	private renderPreview(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		const plan = this.plan();
+
+		if (plan.upToDate) {
+			contentEl.createDiv({ cls: 'issue-tree-import-done', text: t.importUpToDate });
+			new Setting(contentEl).addButton((button) => button.setButtonText(t.close).onClick(() => this.close()));
+			return;
+		}
+
+		const nameSetting = new Setting(contentEl).setName(t.importRootName);
+		const problem = contentEl.createDiv({ cls: 'issue-tree-import-problem' });
+		if (this.choice.kind === 'continue') {
+			nameSetting.setDesc(t.importContinuing(this.choice.name));
+		} else {
+			nameSetting.setDesc(t.importRootNameDesc(this.index.branchFolder || '/'));
+			nameSetting.addText((text) => text.setValue(this.typedName).onChange((value) => {
+				this.typedName = value;
+				this.renderLists(listEl, problem, importButton);
+			}));
+		}
+
+		const listEl = contentEl.createDiv({ cls: 'issue-tree-import-lists' });
+		let importButton: HTMLButtonElement | null = null;
+		new Setting(contentEl)
+			.addButton((button) => {
+				importButton = button.buttonEl;
+				button.setButtonText(t.importRun).setCta().onClick(() => void this.run());
+			})
+			.addButton((button) => button.setButtonText(t.close).onClick(() => this.close()));
+		this.renderLists(listEl, problem, importButton);
+	}
+
+	private renderLists(listEl: HTMLElement, problem: HTMLElement, importButton: HTMLButtonElement | null): void {
+		const plan = this.plan();
+		problem.setText(plan.nameTaken ? t.importNameTaken(plan.rootName) : '');
+		if (importButton) importButton.disabled = plan.nameTaken || this.running;
+
+		listEl.empty();
+		listEl.createEl('p', {
+			cls: 'issue-tree-import-root',
+			text: plan.createRoot ? t.importCreatesRoot(plan.rootPath) : t.importRootExists(plan.rootPath),
+		});
+
+		listEl.createEl('h4', { text: t.importWritesHeading(plan.writes.length) });
+		const writes = listEl.createEl('ul', { cls: 'issue-tree-import-writes' });
+		for (const write of plan.writes) {
+			const item = writes.createEl('li', { attr: { 'data-name': write.name } });
+			item.createSpan({ cls: 'issue-tree-import-name', text: write.name });
+			const keys = [`parent: "${write.parent}"`, `order: ${write.order}`, ...(write.addType ? ['type: issue-tree'] : [])];
+			item.createSpan({ cls: 'issue-tree-import-keys', text: ` ＋ ${keys.join('、')}` });
+			if (write.reattachedFrom !== null) {
+				item.createDiv({ cls: 'issue-tree-import-reattached', text: t.importReattached(write.reattachedFrom) });
+			}
+		}
+
+		if (plan.imported.length > 0) {
+			listEl.createEl('p', { cls: 'issue-tree-import-imported', text: t.importAlreadyImported(plan.imported.length) });
+		}
+
+		if (plan.skipped.length > 0) {
+			listEl.createEl('h4', { text: t.importSkippedHeading(plan.skipped.length) });
+			const skipped = listEl.createEl('ul', { cls: 'issue-tree-import-skipped' });
+			for (const scene of plan.skipped) {
+				skipped.createEl('li', { text: `${scene.name}：${skipReasonText(scene.reason)}`, attr: { 'data-name': scene.name } });
+			}
+		}
+	}
+
+	/** ノートを先に書き、根を最後に作る。途中で止まっても、もう一度打てば続きから終わる。 */
+	private async run(): Promise<void> {
+		const plan = this.plan();
+		if (plan.nameTaken || plan.upToDate || this.running) return;
+		this.running = true;
+		const { vault, fileManager } = this.app;
+		try {
+			for (const write of plan.writes) {
+				const file = vault.getFileByPath(write.path);
+				if (!file) continue;
+				await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+					// 書く直前のファイルの中身で確かめ直す（cache は遅れて変わる）。
+					if ('parent' in frontmatter) return;
+					if ('type' in frontmatter && frontmatter.type !== 'issue-tree') return;
+					frontmatter.parent = write.parent;
+					frontmatter.order = write.order;
+					if (!('type' in frontmatter)) frontmatter.type = 'issue-tree';
+				});
+			}
+			if (plan.createRoot && !vault.getAbstractFileByPath(plan.rootPath)) {
+				const folder = parentFolder(plan.rootPath);
+				if (folder !== '' && !vault.getFolderByPath(folder)) await vault.createFolder(folder);
+				await vault.create(normalizePath(plan.rootPath), rootNote());
+			}
+		} catch (error) {
+			console.error('IssueTree: the import stopped', error);
+			new Notice(t.importFailed);
+			this.running = false;
+			this.renderPreview();
+			return;
+		}
+		this.renderFinished(plan.writes.length + plan.imported.length);
+	}
+
+	private renderFinished(branchCount: number): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		contentEl.createDiv({ cls: 'issue-tree-import-finished', text: t.importFinished(branchCount) });
+		new Setting(contentEl).addButton((button) => button.setButtonText(t.close).setCta().onClick(() => this.close()));
+		new Notice(t.importFinished(branchCount));
+	}
+}
+
+/** 新しく作る根のノート。契約で「判断根拠にしない」既定値を書く（オーナー承認 2026-11-29、#33）。 */
+function rootNote(): string {
+	return [
+		'---',
+		'type: issue-tree',
+		'root: true',
+		'status: draft',
+		'canonical: false',
+		'normative: false',
+		`updated: ${moment().format('YYYY-MM-DD')}`,
+		'---',
+		'',
+	].join('\n');
+}
+
+function skipReasonText(reason: SkipReason): string {
+	switch (reason.kind) {
+		case 'missing': return t.skipMissing;
+		case 'other-type': return t.skipOtherType(reason.type);
+		case 'has-parent': return t.skipHasParent(reason.link);
+		case 'duplicate': return t.skipDuplicate;
+	}
+}

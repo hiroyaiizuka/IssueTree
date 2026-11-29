@@ -17,6 +17,19 @@ interface E2EObsidianApp {
     adapter: { basePath: string }
     getName(): string
     getFileByPath(path: string): E2EFile | null
+    getMarkdownFiles(): E2EFile[]
+    create(path: string, data: string): Promise<E2EFile>
+    createFolder(path: string): Promise<unknown>
+    delete(file: E2EFile): Promise<void>
+    getConfig(key: string): unknown
+  }
+  metadataCache: {
+    getFileCache(file: E2EFile): { frontmatter?: Record<string, unknown>; frontmatterLinks?: { key: string; link: string }[] } | null
+    getFirstLinkpathDest(linkpath: string, sourcePath: string): E2EFile | null
+  }
+  fileManager: {
+    renameFile(file: E2EFile, newPath: string): Promise<void>
+    trashFile(file: E2EFile): Promise<void>
   }
   workspace: {
     layoutReady: boolean

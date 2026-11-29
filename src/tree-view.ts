@@ -1,11 +1,20 @@
-import { type App, ItemView, Keymap, Notice, type PaneType, type TFile, TFolder } from 'obsidian';
-import type { IssueTreeNode } from './core/issue-tree';
-import type { TreeLocation } from './core/locate-tree';
+import { type App, ItemView, Keymap, Notice, type PaneType, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { type IssueTree, type IssueTreeNode, isIssueTreeNote } from './core/issue-tree';
+import type { LongformIndex } from './core/longform-index';
+import type { OrphanReason, ParentLinkForest } from './core/parent-links';
 import { t } from './strings';
-import { updateIndexPaths } from './core/longform-index';
-import { findIndexPaths, locateOpenNote } from './tree-location';
+import { longformIndexFor, readForest, readLongformIndexes } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
+
+/** パネルに出すもの。 */
+type PanelState
+	= | { kind: 'no-file' }
+		| { kind: 'no-tree' }
+		/** 根のノートを開いていれば trail は空。 */
+		| { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[] }
+		/** 親の無い枝。importable は Longform の索引の scenes に載っているとき。 */
+		| { kind: 'orphan'; reason: OrphanReason; node: IssueTreeNode; importable: boolean };
 
 /** 木のパネルを右のサイドバーに開く（既にあればそれを前に出す）。 */
 export async function revealTreeView(app: App): Promise<void> {
@@ -15,8 +24,15 @@ export async function revealTreeView(app: App): Promise<void> {
 /** 開いているノートの木を出すサイドパネル。読むだけで、ファイルは書き換えない。 */
 export class TreeView extends ItemView {
 	private file: TFile | null = null;
-	private indexPaths = new Set<string>();
+	/** 組んだ木。ノートが変わったら捨て、次に出すときに組み直す（ノートを切り替えるだけなら組み直さない）。 */
+	private forest: ParentLinkForest | null = null;
+	private indexes: LongformIndex[] = [];
 	private renderedKey = '';
+
+	/** onImport は「Longform の木を取り込む」を、そのノートについて打つ。 */
+	constructor(leaf: WorkspaceLeaf, private readonly onImport: (file: TFile) => void) {
+		super(leaf);
+	}
 
 	getViewType(): string {
 		return TREE_VIEW_TYPE;
@@ -33,9 +49,9 @@ export class TreeView extends ItemView {
 	async onOpen(): Promise<void> {
 		const { workspace, metadataCache, vault } = this.app;
 		this.contentEl.addClass('issue-tree-view');
-		this.registerDomEvent(this.contentEl, 'click', (event) => this.onLinkClick(event, Keymap.isModEvent(event)));
+		this.registerDomEvent(this.contentEl, 'click', (event) => this.onClick(event, Keymap.isModEvent(event)));
 		this.registerDomEvent(this.contentEl, 'auxclick', (event) => {
-			if (event.button === 1) this.onLinkClick(event, 'tab');
+			if (event.button === 1) this.onClick(event, 'tab');
 		});
 
 		// file-open は埋め込みのノートでも来るので、開いているノートは workspace に聞く。
@@ -44,81 +60,115 @@ export class TreeView extends ItemView {
 			this.refresh();
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
-			const touchedIndex = updateIndexPaths(this.indexPaths, file.path, cache.frontmatter);
-			if (touchedIndex || file === this.file) this.refresh();
+			const frontmatter = cache.frontmatter;
+			const relevant = isIssueTreeNote(frontmatter)
+				|| (this.forest?.place(file.path) ?? null) !== null
+				|| (frontmatter !== undefined && 'longform' in frontmatter)
+				|| this.indexes.some((index) => index.indexPath === file.path);
+			if (relevant) this.rebuild();
 		}));
-		// フォルダごとの改名・削除だけ全体を読み直す。ファイル 1 つなら一覧を差し替えるだけにする
-		// （起動時や同期では create が大量に来るため）。
-		const rescan = () => {
-			if (this.file && !vault.getFileByPath(this.file.path)) this.file = null;
-			this.indexPaths = findIndexPaths(this.app);
-			this.refresh();
-		};
-		this.registerEvent(vault.on('rename', (file, oldPath) => {
-			if (file instanceof TFolder) return rescan();
-			if (this.indexPaths.delete(oldPath)) this.indexPaths.add(file.path);
-			this.refresh();
-		}));
+		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
+		this.registerEvent(vault.on('rename', () => this.rebuild()));
 		this.registerEvent(vault.on('delete', (file) => {
-			if (file instanceof TFolder) return rescan();
-			this.indexPaths.delete(file.path);
 			if (file === this.file) this.file = null;
-			this.refresh();
+			this.rebuild();
 		}));
 
 		this.file = workspace.getActiveFile();
-		rescan();
+		this.rebuild();
 		// 起動時にパネルが復元されると、ノートより先に開くことがある。create は Vault を読み込む間
 		// 既にあるファイルごとにも来るので、レイアウトが整ってから受ける。
 		const wasReady = workspace.layoutReady;
 		workspace.onLayoutReady(() => {
 			if (this.leaf.view !== this) return;
-			this.registerEvent(vault.on('create', () => this.refresh()));
+			this.registerEvent(vault.on('create', () => this.rebuild()));
 			if (wasReady) return;
 			this.file ??= workspace.getActiveFile();
-			rescan();
+			this.rebuild();
 		});
 	}
 
+	private rebuild(): void {
+		this.forest = null;
+		this.refresh();
+	}
+
 	private refresh(): void {
-		const location = locateOpenNote(this.app, this.file, this.indexPaths);
-		const missing = location.kind === 'tree' ? this.missingPaths(location.tree.roots) : [];
+		if (!this.forest) {
+			this.forest = readForest(this.app);
+			this.indexes = readLongformIndexes(this.app);
+		}
+		const state = this.stateFor(this.forest);
 		// 同じ中身なら描き直さない（スクロールの位置を保つ）。
-		const key = JSON.stringify([location, missing]);
+		const key = JSON.stringify(state);
 		if (key === this.renderedKey) return;
 		this.renderedKey = key;
-		this.render(location, new Set(missing));
+		this.render(state);
 	}
 
-	private missingPaths(nodes: IssueTreeNode[]): string[] {
-		return nodes.flatMap((node) => [
-			...(this.app.vault.getFileByPath(node.path) ? [] : [node.path]),
-			...this.missingPaths(node.children),
-		]);
+	private stateFor(forest: ParentLinkForest): PanelState {
+		if (!this.file) return { kind: 'no-file' };
+		const place = forest.place(this.file.path);
+		if (!place) return { kind: 'no-tree' };
+		switch (place.kind) {
+			case 'root': return { kind: 'tree', tree: place.tree, trail: [] };
+			case 'branch': return { kind: 'tree', tree: place.tree, trail: place.trail };
+			case 'orphan': return {
+				kind: 'orphan',
+				reason: place.reason,
+				node: place.node,
+				importable: longformIndexFor(this.indexes, this.file.path) !== null,
+			};
+		}
 	}
 
-	private render(location: TreeLocation, missing: Set<string>): void {
+	private render(state: PanelState): void {
 		const root = this.contentEl;
 		root.empty();
-		if (location.kind !== 'tree') {
-			root.createDiv({ cls: 'issue-tree-message', text: messageFor(location.kind) });
-			return;
+		switch (state.kind) {
+			case 'no-file':
+				root.createDiv({ cls: 'issue-tree-message', text: t.noFile });
+				return;
+			case 'no-tree':
+				root.createDiv({ cls: 'issue-tree-message', text: t.noTree });
+				return;
+			case 'orphan':
+				this.renderOrphan(state.reason, state.node, state.importable);
+				return;
+			case 'tree':
+				this.renderTree(state.tree, state.trail);
 		}
+	}
 
-		const { tree, trail } = location;
-		const active = trail[trail.length - 1];
-
-		const crumbs = root.createDiv({ cls: 'issue-tree-breadcrumb' });
-		linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.indexPath);
+	private renderTree(tree: IssueTree, trail: IssueTreeNode[]): void {
+		const crumbs = this.contentEl.createDiv({ cls: 'issue-tree-breadcrumb' });
+		linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
 		for (const node of trail) {
 			crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
 			linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
 		}
-		if (!location.inTree) root.createDiv({ cls: 'issue-tree-message', text: t.notInTree });
+		this.renderBranches(tree.roots, trail[trail.length - 1]);
+	}
 
-		const list = root.createDiv({ cls: 'issue-tree-branches' });
-		const renderNodes = (parent: HTMLElement, nodes: IssueTreeNode[], prefix: string) => {
-			nodes.forEach((node, i) => {
+	private renderOrphan(reason: OrphanReason, node: IssueTreeNode, importable: boolean): void {
+		const box = this.contentEl.createDiv({ cls: 'issue-tree-orphan' });
+		box.createDiv({ cls: 'issue-tree-orphan-title', text: t.orphanTitle });
+		box.createDiv({ cls: 'issue-tree-orphan-reason', text: orphanReasonText(reason) });
+		if (importable) {
+			const hint = box.createDiv({ cls: 'issue-tree-orphan-import' });
+			hint.createSpan({ text: t.orphanImportHint });
+			const button = hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
+			this.registerDomEvent(button, 'click', () => {
+				if (this.file) this.onImport(this.file);
+			});
+		}
+		this.renderBranches([node], node);
+	}
+
+	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined): void {
+		const list = this.contentEl.createDiv({ cls: 'issue-tree-branches' });
+		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[], prefix: string) => {
+			level.forEach((node, i) => {
 				const number = `${prefix}${i + 1}`;
 				const item = parent.createDiv({ cls: 'tree-item issue-tree-branch' });
 				const self = linkTo(
@@ -126,22 +176,24 @@ export class TreeView extends ItemView {
 					node.name,
 					node.path,
 				);
-				self.toggleClass('is-active', node === active);
-				self.toggleClass('is-missing', missing.has(node.path));
+				self.toggleClass('is-active', node.path === active?.path);
 				self.createSpan({ cls: 'issue-tree-number', text: number });
 				self.createSpan({ cls: 'tree-item-inner issue-tree-name', text: node.name });
+				if (node.ambiguousParent) {
+					self.createSpan({ cls: 'issue-tree-ambiguous', text: t.ambiguousParent, attr: { title: t.ambiguousParentHint } });
+				}
 				if (node.children.length > 0) {
 					renderNodes(item.createDiv({ cls: 'tree-item-children' }), node.children, `${number}.`);
 				}
 			});
 		};
-		renderNodes(list, tree.roots, '');
+		renderNodes(list, nodes, '');
 		list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
 	}
 
-	private onLinkClick(event: MouseEvent, paneType: PaneType | boolean): void {
-		const link = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-path]') : null;
-		const { path, name } = link?.dataset ?? {};
+	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const { path, name } = target?.closest<HTMLElement>('[data-path]')?.dataset ?? {};
 		if (path === undefined || name === undefined) return;
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) {
@@ -158,10 +210,13 @@ function linkTo(el: HTMLElement, name: string, path: string): HTMLElement {
 	return el;
 }
 
-function messageFor(kind: Exclude<TreeLocation['kind'], 'tree'>): string {
-	switch (kind) {
-		case 'no-file': return t.noFile;
-		case 'no-tree': return t.noTree;
-		case 'single-note': return t.singleNote;
+function orphanReasonText(reason: OrphanReason): string {
+	switch (reason.kind) {
+		case 'no-parent': return t.orphanNoParent;
+		case 'not-a-link': return t.orphanNotALink;
+		case 'unresolved': return t.orphanUnresolved(reason.link);
+		case 'not-issue-tree': return t.orphanNotIssueTree(reason.name);
+		case 'cycle': return t.orphanCycle;
+		case 'orphan-ancestor': return t.orphanAncestor(reason.ancestor);
 	}
 }
