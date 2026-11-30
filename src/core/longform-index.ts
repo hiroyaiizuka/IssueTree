@@ -1,11 +1,21 @@
-import type { IssueTree, IssueTreeNode } from './issue-tree';
+import { noteName, parentFolder } from './vault-links';
 
-// Longform 2.1.0 の索引（frontmatter の `longform:`）を IssueTree の木に読む。
-// 保存形式が変わったら、このファイルだけを差し替える。
+// Longform 2.1.0 の索引（frontmatter の `longform:`）を読む。木のビューは読まない。
+// オーナーの今の木を 1 回だけ取り込むため（longform-import.ts）にだけ使う。
 
 export interface IndentedScene {
 	title: string;
 	indent: number;
+}
+
+/** `longform.format: scenes` の索引。 */
+export interface LongformIndex {
+	indexPath: string;
+	/** `longform.title`。無ければ索引のノートの名前。 */
+	title: string;
+	/** 枝のノートが置かれるフォルダ（Vault の根は ''）。 */
+	branchFolder: string;
+	scenes: IndentedScene[];
 }
 
 /**
@@ -24,77 +34,44 @@ export function arraysToIndentedScenes(scenes: unknown, indent = -1): IndentedSc
 }
 
 /**
- * 段つきの列を木にする。親は「前にあって indent が小さい要素のうち最も後ろのもの」。
- * そういう要素が無ければ根の段に置く（段が飛ぶ形も受け付ける）。
+ * 段つきの列の、それぞれの親の位置。親は「前にあって indent が小さい要素のうち最も後ろのもの」。
+ * そういう要素が無ければ null（根の段。段が飛ぶ形も受け付ける）。
  */
-export function indentedScenesToNodes(
-	scenes: IndentedScene[],
-	pathOf: (title: string) => string,
-): IssueTreeNode[] {
-	const roots: IssueTreeNode[] = [];
-	const open: { indent: number; node: IssueTreeNode }[] = [];
-	for (const scene of scenes) {
-		const node: IssueTreeNode = { name: scene.title, path: pathOf(scene.title), children: [] };
-		while (open.length > 0 && open[open.length - 1]!.indent >= scene.indent) open.pop();
-		const parent = open[open.length - 1];
-		(parent ? parent.node.children : roots).push(node);
-		open.push({ indent: scene.indent, node });
-	}
-	return roots;
+export function sceneParents(scenes: readonly IndentedScene[]): (number | null)[] {
+	const open: number[] = [];
+	return scenes.map((scene, i) => {
+		while (open.length > 0 && scenes[open[open.length - 1]!]!.indent >= scene.indent) open.pop();
+		const parent = open[open.length - 1] ?? null;
+		open.push(i);
+		return parent;
+	});
 }
 
-export type IndexReading
-	= | { kind: 'tree'; tree: IssueTree }
-		| { kind: 'single-note'; indexPath: string };
-
-/**
- * ノートの frontmatter を索引として読む。`longform:` が無ければ null。
- * `format: scenes` は木、`format: single`（1 枚のノートのプロジェクト）は木として扱わない。
- */
-export function readLongformIndex(indexPath: string, frontmatter: unknown): IndexReading | null {
+/** ノートの frontmatter を索引として読む。`longform.format: scenes` でなければ null。 */
+export function readLongformIndex(indexPath: string, frontmatter: unknown): LongformIndex | null {
 	if (!isRecord(frontmatter) || !isRecord(frontmatter.longform)) return null;
 	const longform = frontmatter.longform;
-	if (longform.format === 'single') return { kind: 'single-note', indexPath };
 	if (longform.format !== 'scenes') return null;
 
-	const indexFolder = parentFolder(indexPath);
 	const sceneFolder = typeof longform.sceneFolder === 'string' ? longform.sceneFolder : '/';
-	const branchFolder = joinVaultPath(indexFolder, sceneFolder);
 	const title = typeof longform.title === 'string' && longform.title !== ''
 		? longform.title
-		: baseName(indexPath);
-	const roots = indentedScenesToNodes(
-		arraysToIndentedScenes(longform.scenes ?? []),
-		(name) => joinVaultPath(branchFolder, `${name}.md`),
-	);
-	return { kind: 'tree', tree: { title, indexPath, branchFolder, roots } };
+		: noteName(indexPath);
+	return {
+		indexPath,
+		title,
+		branchFolder: joinVaultPath(parentFolder(indexPath), sceneFolder),
+		scenes: arraysToIndentedScenes(longform.scenes ?? []),
+	};
 }
 
-/** 索引のノートかもしれない（`longform:` を持つ）。中身が木かどうかは readLongformIndex で決める。 */
-export function hasIndexFrontmatter(frontmatter: unknown): boolean {
-	return isRecord(frontmatter) && 'longform' in frontmatter;
-}
-
-/** ノートの frontmatter が変わったときに一覧を直す。索引だった、または索引になったなら true。 */
-export function updateIndexPaths(indexPaths: Set<string>, path: string, frontmatter: unknown): boolean {
-	const wasIndex = indexPaths.has(path);
-	const isIndex = hasIndexFrontmatter(frontmatter);
-	if (isIndex) indexPaths.add(path);
-	else indexPaths.delete(path);
-	return wasIndex || isIndex;
-}
-
-export function parentFolder(path: string): string {
-	const slash = path.lastIndexOf('/');
-	return slash === -1 ? '' : path.slice(0, slash);
-}
-
-function baseName(path: string): string {
-	return path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
+/** その場面（枝）のノートのパス。 */
+export function scenePath(index: LongformIndex, title: string): string {
+	return joinVaultPath(index.branchFolder, `${title}.md`);
 }
 
 // Longform は normalizePath(`${folder}/${sceneFolder}/${name}.md`) で枝の場所を決める。それと同じ結果にする。
-function joinVaultPath(...parts: string[]): string {
+export function joinVaultPath(...parts: string[]): string {
 	return parts
 		.join('/')
 		.replace(/\\/g, '/')
@@ -105,6 +82,6 @@ function joinVaultPath(...parts: string[]): string {
 		.join('/');
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

@@ -1,158 +1,221 @@
 import fs from "node:fs"
 import path from "node:path"
-import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures"
 import { openNote, snapshotNotes } from "../obsidian/notes"
-import { PLUGIN_ID } from "../obsidian/paths"
+import { activeBranch, activeFile, branches, crumbs, openTree, panel } from "../obsidian/panel"
 
-// The tree in e2e/fixtures/vault/読書会の集客/Index.md, as [depth, name].
-const TREE = "読書会の集客"
+// e2e/fixtures/vault/週末の勉強会/: a parent-link tree, as [depth, name].
+const TREE = "週末の勉強会"
+const ROOT = `${TREE}/${TREE}.md`
 const FIXTURE_TREE: [number, string][] = [
-  [0, "木の全体"],
-  [0, "枝0 何を回すか"],
-  [1, "詰まりの場所"],
-  [1, "告知の実務タスク"],
-  [0, "枝1 改善のループ"],
-  [1, "問い - 始まるか"],
-  [1, "問い - 数字は届くか"],
-  [0, "資料1 調査レポート"],
+  [0, "枝A 集める"],
+  [1, "問い - いつ出すか"],
+  [1, "問い - 誰に届けるか"],
+  [0, "枝B 続ける"],
+  [1, "問い - 2回目に来るか"],
+  [2, "問い - 声をかけるか"],
+  [1, "問い - 10回目に来るか"],
+  [0, "資料 メモ"],
 ]
 
-const panel = (page: Page) => page.locator(".issue-tree-view")
+const read = (vaultDir: string, note: string) => fs.readFileSync(path.join(vaultDir, note), "utf8")
+const orphanBox = (page: Parameters<typeof panel>[0]) => panel(page).locator(".issue-tree-orphan")
 
-
-async function openTree(page: Page): Promise<void> {
-  await page.evaluate((id) => window.app.commands.executeCommandById(`${id}:open-tree`), PLUGIN_ID)
-  await expect(panel(page)).toBeVisible()
-}
-
-function branches(page: Page): Promise<[number, string][]> {
-  return panel(page).evaluate((root) =>
-    Array.from(root.querySelectorAll<HTMLElement>(".issue-tree-branch-self")).map((self) => {
-      let depth = 0
-      for (let el = self.parentElement; el && el !== root; el = el.parentElement) {
-        if (el.classList.contains("tree-item-children")) depth += 1
-      }
-      return [depth, self.querySelector(".issue-tree-name")?.textContent ?? ""] as [number, string]
-    }),
-  )
-}
-
-const crumbs = (page: Page) => panel(page).locator(".issue-tree-crumb").allTextContents()
-const activeBranch = (page: Page) =>
-  panel(page).locator(".issue-tree-branch-self.is-active .issue-tree-name").allTextContents()
-const activeFile = (page: Page) => page.evaluate(() => window.app.workspace.getActiveFile()?.path ?? null)
-
-
-test("open-tree shows the scenes in the same order and nesting", async ({ obsidian }) => {
+test("open-tree nests the branches by parent and orders siblings by order, then by name", async ({ obsidian }) => {
   const { page } = obsidian
-  await openNote(page, `${TREE}/木の全体.md`)
+  await openNote(page, ROOT)
   await openTree(page)
 
   await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
   // The panel lives in the sidebar, not in place of the note.
-  expect(await activeFile(page)).toBe(`${TREE}/木の全体.md`)
-})
-
-test("opening a branch note highlights it and shows the trail from the root", async ({ obsidian }) => {
-  const { page } = obsidian
-  await openNote(page, `${TREE}/木の全体.md`)
-  await openTree(page)
-
-  await openNote(page, `${TREE}/詰まりの場所.md`)
-  await expect.poll(() => activeBranch(page)).toEqual(["詰まりの場所"])
-  await expect.poll(() => crumbs(page)).toEqual([TREE, "枝0 何を回すか", "詰まりの場所"])
-
-  await openNote(page, `${TREE}/Index.md`)
+  expect(await activeFile(page)).toBe(ROOT)
   await expect.poll(() => crumbs(page)).toEqual([TREE])
   await expect.poll(() => activeBranch(page)).toEqual([])
 })
 
-test("clicking a branch opens its note", async ({ obsidian }) => {
+test("opening a branch note highlights it and shows the trail from the root", async ({ obsidian }) => {
   const { page } = obsidian
-  await openNote(page, `${TREE}/木の全体.md`)
+  await openNote(page, ROOT)
   await openTree(page)
 
-  await panel(page).locator(".issue-tree-branch-self", { hasText: "問い - 数字は届くか" }).click()
-  await expect.poll(() => activeFile(page)).toBe(`${TREE}/問い - 数字は届くか.md`)
-  await expect.poll(() => activeBranch(page)).toEqual(["問い - 数字は届くか"])
-  await expect.poll(() => crumbs(page)).toEqual([TREE, "枝1 改善のループ", "問い - 数字は届くか"])
-
-  await panel(page).locator(".issue-tree-crumb", { hasText: "枝1 改善のループ" }).click()
-  await expect.poll(() => activeFile(page)).toBe(`${TREE}/枝1 改善のループ.md`)
+  await openNote(page, `${TREE}/問い - 声をかけるか.md`)
+  await expect.poll(() => activeBranch(page)).toEqual(["問い - 声をかけるか"])
+  await expect.poll(() => crumbs(page)).toEqual([TREE, "枝B 続ける", "問い - 2回目に来るか", "問い - 声をかけるか"])
 })
 
-test("an outside change to Index.md updates the open panel", async ({ obsidian }) => {
+test("clicking a branch or a crumb opens its note", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, ROOT)
+  await openTree(page)
+
+  await panel(page).locator(".issue-tree-branch-self", { hasText: "問い - 誰に届けるか" }).click()
+  await expect.poll(() => activeFile(page)).toBe(`${TREE}/問い - 誰に届けるか.md`)
+  await expect.poll(() => crumbs(page)).toEqual([TREE, "枝A 集める", "問い - 誰に届けるか"])
+
+  await panel(page).locator(".issue-tree-crumb", { hasText: TREE }).click()
+  await expect.poll(() => activeFile(page)).toBe(ROOT)
+})
+
+test("an outside change to parent or order updates the open panel", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
-  await openNote(page, `${TREE}/木の全体.md`)
+  await openNote(page, ROOT)
   await openTree(page)
   await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
 
-  const indexPath = path.join(vaultDir, TREE, "Index.md")
-  fs.writeFileSync(path.join(vaultDir, TREE, "問い - 誰が来るか.md"), "---\ntype: issue-tree\n---\n")
-  const before = fs.readFileSync(indexPath, "utf8")
-  const after = before
-    .replace("    - 木の全体\n", "")
-    .replace("    - 資料1 調査レポート\n", "    - 資料1 調査レポート\n    - 木の全体\n")
-    .replace("      - 問い - 数字は届くか\n", "      - 問い - 数字は届くか\n      - 問い - 誰が来るか\n")
-  expect(after).not.toBe(before)
-  fs.writeFileSync(indexPath, after)
+  const memo = path.join(vaultDir, TREE, "資料 メモ.md")
+  fs.writeFileSync(memo, read(vaultDir, `${TREE}/資料 メモ.md`).replace('parent: "[[週末の勉強会]]"\n', 'parent: "[[週末の勉強会]]"\norder: 5\n'))
+  const tenth = path.join(vaultDir, TREE, "問い - 10回目に来るか.md")
+  fs.writeFileSync(tenth, read(vaultDir, `${TREE}/問い - 10回目に来るか.md`).replace("[[枝B 続ける]]", "[[枝A 集める]]"))
+  fs.writeFileSync(
+    path.join(vaultDir, TREE, "問い - 誰が来るか.md"),
+    // A link to a heading still points at the note.
+    '---\ntype: issue-tree\nparent: "[[枝A 集める#前提]]"\norder: 15\n---\n',
+  )
 
   await expect
     .poll(() => branches(page))
     .toEqual([
-      [0, "枝0 何を回すか"],
-      [1, "詰まりの場所"],
-      [1, "告知の実務タスク"],
-      [0, "枝1 改善のループ"],
-      [1, "問い - 始まるか"],
-      [1, "問い - 数字は届くか"],
+      [0, "資料 メモ"],
+      [0, "枝A 集める"],
+      [1, "問い - いつ出すか"],
       [1, "問い - 誰が来るか"],
-      [0, "資料1 調査レポート"],
-      [0, "木の全体"],
+      [1, "問い - 誰に届けるか"],
+      [1, "問い - 10回目に来るか"],
+      [0, "枝B 続ける"],
+      [1, "問い - 2回目に来るか"],
+      [2, "問い - 声をかけるか"],
     ])
   // Still the same panel: it was not closed and reopened.
   expect(await page.evaluate(() => window.app.workspace.getLeavesOfType("issue-tree-view").length)).toBe(1)
 })
 
-test("viewing the tree does not rewrite Index.md or any branch note", async ({ obsidian }) => {
+test("renaming a branch in Obsidian rewrites its children's parent and keeps the tree", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  expect(await page.evaluate(() => window.app.vault.getConfig("alwaysUpdateLinks"))).toBe(true)
+  await openNote(page, ROOT)
+  await openTree(page)
+  await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
+
+  await page.evaluate(async (tree) => {
+    const file = window.app.vault.getFileByPath(`${tree}/枝A 集める.md`)
+    if (!file) throw new Error("no branch to rename")
+    await window.app.fileManager.renameFile(file, `${tree}/枝A 人を集める.md`)
+  }, TREE)
+
+  for (const child of ["問い - いつ出すか", "問い - 誰に届けるか"]) {
+    await expect
+      .poll(() => read(vaultDir, `${TREE}/${child}.md`), { message: `${child} points at the new name` })
+      .toContain('parent: "[[枝A 人を集める]]"\n')
+  }
+  await expect
+    .poll(() => branches(page))
+    .toEqual(FIXTURE_TREE.map(([depth, name]) => [depth, name === "枝A 集める" ? "枝A 人を集める" : name]))
+})
+
+test("deleting a branch drops its descendants, and opening its child shows a branch without a parent", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, ROOT)
+  await openTree(page)
+  await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
+
+  await page.evaluate(async (tree) => {
+    const file = window.app.vault.getFileByPath(`${tree}/枝B 続ける.md`)
+    if (!file) throw new Error("no branch to delete")
+    await window.app.vault.delete(file)
+  }, TREE)
+  await expect.poll(() => branches(page)).toEqual([
+    [0, "枝A 集める"],
+    [1, "問い - いつ出すか"],
+    [1, "問い - 誰に届けるか"],
+    [0, "資料 メモ"],
+  ])
+
+  await openNote(page, `${TREE}/問い - 2回目に来るか.md`)
+  await expect(orphanBox(page)).toContainText("Branch without a parent")
+  await expect(orphanBox(page)).toContainText("[[枝B 続ける]]")
+  await expect.poll(() => branches(page)).toEqual([[0, "問い - 2回目に来るか"], [1, "問い - 声をかけるか"]])
+  await expect.poll(() => activeBranch(page)).toEqual(["問い - 2回目に来るか"])
+})
+
+test("a note without parent and a loop of parents show as branches without a parent, without hanging", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, `${TREE}/迷子 親なし.md`)
+  await openTree(page)
+  await expect(orphanBox(page)).toContainText("This note has no parent.")
+  await expect.poll(() => branches(page)).toEqual([[0, "迷子 親なし"]])
+
+  await openNote(page, `${TREE}/迷子 輪1.md`)
+  await expect(orphanBox(page)).toContainText("Its parents go round in a loop.")
+  await expect.poll(() => branches(page)).toEqual([[0, "迷子 輪1"], [1, "迷子 輪2"]])
+
+  await openNote(page, ROOT)
+  await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
+})
+
+test("a second note with the parent's name marks the children as having an ambiguous parent", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, ROOT)
+  await openTree(page)
+  await expect(panel(page).locator(".issue-tree-ambiguous")).toHaveCount(0)
+
+  await page.evaluate(async () => {
+    await window.app.vault.createFolder("別フォルダ")
+    await window.app.vault.create("別フォルダ/枝A 集める.md", "A plain note that happens to share the name.\n")
+  })
+
+  const marked = panel(page).locator(".issue-tree-branch-self:has(.issue-tree-ambiguous) .issue-tree-name")
+  await expect.poll(() => marked.allTextContents()).toEqual(["問い - いつ出すか", "問い - 誰に届けるか"])
+  // Obsidian still resolves [[枝A 集める]] to the note in the child's own folder, so the tree keeps its shape.
+  await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
+  expect(await page.evaluate(() =>
+    window.app.metadataCache.getFirstLinkpathDest("枝A 集める", "週末の勉強会/問い - いつ出すか.md")?.path,
+  )).toBe(`${TREE}/枝A 集める.md`)
+})
+
+test("with two roots in the vault, the panel shows only the open note's tree", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, "別の木/別の枝.md")
+  await openTree(page)
+  await expect.poll(() => branches(page)).toEqual([[0, "別の枝"]])
+  await expect.poll(() => crumbs(page)).toEqual(["別の木", "別の枝"])
+
+  await openNote(page, `${TREE}/資料 メモ.md`)
+  await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
+})
+
+test("a note outside every tree says so, and a Longform scene suggests importing", async ({ obsidian }) => {
+  const { page } = obsidian
+  await openNote(page, "Welcome.md")
+  await openTree(page)
+  await expect(panel(page).locator(".issue-tree-message")).toContainText("root: true")
+  await expect(panel(page).locator(".issue-tree-branch-self")).toHaveCount(0)
+
+  await openNote(page, "読書会の集客/詰まりの場所.md")
+  await expect(orphanBox(page)).toContainText("Branch without a parent")
+  await expect(orphanBox(page).locator(".issue-tree-import-button")).toHaveText("Import Longform tree")
+  await openNote(page, "読書会の集客/Index.md")
+  await expect(panel(page).locator(".issue-tree-message")).toContainText("root: true")
+  await expect(orphanBox(page).locator(".issue-tree-import-button")).toHaveText("Import Longform tree")
+  await orphanBox(page).locator(".issue-tree-import-button").click()
+  await expect(page.locator(".modal.issue-tree-import")).toBeVisible()
+})
+
+test("viewing the tree does not rewrite any note", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
   const before = snapshotNotes(vaultDir)
-  expect(Object.keys(before)).toContain(path.join(TREE, "Index.md"))
+  expect(Object.keys(before)).toContain(path.join(TREE, `${TREE}.md`))
 
-  await openNote(page, `${TREE}/木の全体.md`)
+  await openNote(page, ROOT)
   await openTree(page)
-  await panel(page).locator(".issue-tree-branch-self", { hasText: "詰まりの場所" }).click()
-  await expect.poll(() => activeFile(page)).toBe(`${TREE}/詰まりの場所.md`)
+  await panel(page).locator(".issue-tree-branch-self", { hasText: "問い - 声をかけるか" }).click()
+  await expect.poll(() => activeFile(page)).toBe(`${TREE}/問い - 声をかけるか.md`)
   await panel(page).locator(".issue-tree-crumb", { hasText: TREE }).click()
-  await expect.poll(() => activeFile(page)).toBe(`${TREE}/Index.md`)
-  await openNote(page, `${TREE}/問い - 始まるか.md`)
-  await expect.poll(() => activeBranch(page)).toEqual(["問い - 始まるか"])
+  await expect.poll(() => activeFile(page)).toBe(ROOT)
+  for (const note of [`${TREE}/迷子 輪1.md`, "別の木/別の枝.md", "読書会の集客/木の全体.md", "Welcome.md"]) {
+    await openNote(page, note)
+  }
   // Give a debounced write, if anything scheduled one, time to land.
   await page.waitForTimeout(2_500)
 
   expect(snapshotNotes(vaultDir)).toEqual(before)
-})
-
-test("a single-note project and a note outside any tree are not shown as trees", async ({ obsidian }) => {
-  const { page } = obsidian
-  await openNote(page, "原稿/Index.md")
-  await openTree(page)
-  await expect(panel(page).locator(".issue-tree-message")).toContainText("format: single")
-  await expect(panel(page).locator(".issue-tree-branch-self")).toHaveCount(0)
-
-  await openNote(page, "Welcome.md")
-  await expect(panel(page).locator(".issue-tree-message")).toContainText("format: scenes")
-  await expect(panel(page).locator(".issue-tree-branch-self")).toHaveCount(0)
-})
-
-test("an issue-tree note in the tree's folder but not in scenes shows the tree without a highlight", async ({ obsidian }) => {
-  const { page } = obsidian
-  await openNote(page, `${TREE}/メモ 下書き.md`)
-  await openTree(page)
-
-  await expect.poll(() => branches(page)).toEqual(FIXTURE_TREE)
-  await expect.poll(() => activeBranch(page)).toEqual([])
-  await expect.poll(() => crumbs(page)).toEqual([TREE])
-  await expect(panel(page).locator(".issue-tree-message")).toContainText("not in the tree")
 })

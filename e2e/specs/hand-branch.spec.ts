@@ -4,7 +4,7 @@ import { expect, test } from "../fixtures"
 import { openNote, snapshotNotes } from "../obsidian/notes"
 import { PLUGIN_ID } from "../obsidian/paths"
 
-const TREE = "読書会の集客"
+const TREE = "週末の勉強会"
 const COMMAND = `${PLUGIN_ID}:hand-branch-to-ai`
 const SENTINEL = "clipboard before the command"
 
@@ -25,7 +25,7 @@ function offered(page: Page): Promise<boolean> {
   return page.evaluate((id) => window.app.commands.findCommand(id)?.checkCallback?.(true) === true, COMMAND)
 }
 
-// Right after launch the metadata cache may not have read the index yet, so wait for the command to be offered.
+// Right after launch the metadata cache may not have read the notes yet, so wait for the command to be offered.
 async function runCommand(page: Page): Promise<void> {
   await expect.poll(() => offered(page)).toBe(true)
   await page.bringToFront()
@@ -35,8 +35,8 @@ async function runCommand(page: Page): Promise<void> {
 
 const RETURN_SHAPE = `## 返す形
 
-- **置き場**：Vault の \`読書会の集客/\`。新しい子ノートをここに 1 枚書く。
-- **索引（\`読書会の集客/Index.md\`）には触らない。ノートだけを書く。** 木への追加は IssueTree が行う。既にあるノートも書き換えない。
+- **置き場**：Vault の \`週末の勉強会/\`。新しい子ノートをここに 1 枚書く。
+- **ノートだけを書く。** 木への追加は IssueTree が行う。既にあるノートは書き換えない。
 - **ファイル名**：\`問い - 〈問いの短い名前〉.md\`。〈問いの短い名前〉は次の規則で作る。
   - OS がファイル名に使えない文字（\`/ \\ : * ? " < > |\`）と、Obsidian のリンクを壊す文字（\`# ^ [ ]\`）は半角の空白に置き換える。
   - Unicode の NFC にそろえる。
@@ -59,33 +59,33 @@ const RETURN_SHAPE = `## 返す形
 
 test("a second-level branch puts the whole bundle on the clipboard", async ({ obsidian }) => {
   const { page } = obsidian
-  await openNote(page, `${TREE}/問い - 数字は届くか.md`)
+  await openNote(page, `${TREE}/問い - 誰に届けるか.md`)
   await electronClipboard(page, SENTINEL)
 
   await runCommand(page)
 
   await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
-  expect(await electronClipboard(page)).toBe(`# 深掘りの依頼：問い - 数字は届くか
+  expect(await electronClipboard(page)).toBe(`# 深掘りの依頼：問い - 誰に届けるか
 
 ## 木の全体像
 
-- 1 木の全体
-- 2 枝0 何を回すか
-  - 2.1 詰まりの場所
-  - 2.2 告知の実務タスク
-- 3 枝1 改善のループ
-  - 3.1 問い - 始まるか
-  - 3.2 問い - 数字は届くか ← いまここ
-- 4 資料1 調査レポート
+- 1 枝A 集める
+  - 1.1 問い - いつ出すか
+  - 1.2 問い - 誰に届けるか ← いまここ
+- 2 枝B 続ける
+  - 2.1 問い - 2回目に来るか
+    - 2.1.1 問い - 声をかけるか
+  - 2.2 問い - 10回目に来るか
+- 3 資料 メモ
 
 ## この枝までの問い
 
-1. 枝1 改善のループ
-2. 問い - 数字は届くか
+1. 枝A 集める
+2. 問い - 誰に届けるか
 
 ## 兄弟の枝
 
-- 問い - 始まるか
+- 問い - いつ出すか
 
 ## この枝のノート
 
@@ -95,26 +95,26 @@ test("a second-level branch puts the whole bundle on the clipboard", async ({ ob
 
 ## 次にやること
 
-- [ ] 問い - 数字は届くか を調べる
+- [ ] 問い - 誰に届けるか を調べる
 
 ${RETURN_SHAPE}`)
-  await expect(page.locator(".notice", { hasText: "問い - 数字は届くか" })).toBeVisible()
+  await expect(page.locator(".notice", { hasText: "問い - 誰に届けるか" })).toBeVisible()
 })
 
 test("a branch at the root of the tree is handed over too", async ({ obsidian }) => {
   const { page } = obsidian
-  await openNote(page, `${TREE}/枝0 何を回すか.md`)
+  await openNote(page, `${TREE}/枝B 続ける.md`)
   await electronClipboard(page, SENTINEL)
 
   await runCommand(page)
 
   await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
   const bundle = await electronClipboard(page)
-  expect(bundle).toContain("# 深掘りの依頼：枝0 何を回すか\n")
-  expect(bundle).toContain("- 2 枝0 何を回すか ← いまここ\n  - 2.1 詰まりの場所\n")
-  expect(bundle).toContain("## この枝までの問い\n\n1. 枝0 何を回すか\n\n")
-  expect(bundle).toContain("## 兄弟の枝\n\n- 木の全体\n- 枝1 改善のループ\n- 資料1 調査レポート\n\n")
-  expect(bundle).toContain("- [ ] 枝0 何を回すか を調べる\n")
+  expect(bundle).toContain("# 深掘りの依頼：枝B 続ける\n")
+  expect(bundle).toContain("- 2 枝B 続ける ← いまここ\n  - 2.1 問い - 2回目に来るか\n")
+  expect(bundle).toContain("## この枝までの問い\n\n1. 枝B 続ける\n\n")
+  expect(bundle).toContain("## 兄弟の枝\n\n- 枝A 集める\n- 資料 メモ\n\n")
+  expect(bundle).toContain("- [ ] 枝B 続ける を調べる\n")
   expect(bundle.endsWith(RETURN_SHAPE)).toBe(true)
 })
 
@@ -122,7 +122,7 @@ test("text typed but not yet saved goes into the bundle, even with the tree pane
   const { page } = obsidian
   await page.evaluate((id) => window.app.commands.executeCommandById(`${id}:open-tree`), PLUGIN_ID)
   await expect(page.locator(".issue-tree-view")).toBeVisible()
-  await openNote(page, `${TREE}/告知の実務タスク.md`)
+  await openNote(page, `${TREE}/問い - いつ出すか.md`)
   await expect.poll(() => offered(page)).toBe(true)
   await electronClipboard(page, SENTINEL)
 
@@ -144,18 +144,18 @@ test("text typed but not yet saved goes into the bundle, even with the tree pane
 
   await expect.poll(() => electronClipboard(page)).not.toBe(SENTINEL)
   expect(await electronClipboard(page)).toContain(
-    "- [ ] 告知の実務タスク を調べる\n- 打ったばかりで、まだ保存していない行\n\n## 返す形",
+    "- [ ] 問い - いつ出すか を調べる\n- 打ったばかりで、まだ保存していない行\n\n## 返す形",
   )
 })
 
-test("the command is not offered on the index or on notes outside the tree", async ({ obsidian }) => {
+test("the command is not offered on the root or on notes outside the tree", async ({ obsidian }) => {
   const { page } = obsidian
-  // Once a branch is offered, the metadata cache has read the index.
-  await openNote(page, `${TREE}/詰まりの場所.md`)
+  // Once a branch is offered, the metadata cache has read the tree.
+  await openNote(page, `${TREE}/資料 メモ.md`)
   await expect.poll(() => offered(page)).toBe(true)
   await electronClipboard(page, SENTINEL)
 
-  for (const note of [`${TREE}/Index.md`, `${TREE}/メモ 下書き.md`, "Welcome.md", "原稿/Index.md"]) {
+  for (const note of [`${TREE}/${TREE}.md`, `${TREE}/迷子 親なし.md`, "読書会の集客/詰まりの場所.md", "読書会の集客/Index.md", "Welcome.md"]) {
     await openNote(page, note)
     expect(await offered(page), note).toBe(false)
     await page.evaluate((id) => window.app.commands.executeCommandById(id), COMMAND)
@@ -166,9 +166,9 @@ test("the command is not offered on the index or on notes outside the tree", asy
 test("handing a branch over does not rewrite any note", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
   const before = snapshotNotes(vaultDir)
-  expect(Object.keys(before)).toContain(path.join(TREE, "Index.md"))
+  expect(Object.keys(before)).toContain(path.join(TREE, `${TREE}.md`))
 
-  for (const note of [`${TREE}/詰まりの場所.md`, `${TREE}/資料1 調査レポート.md`]) {
+  for (const note of [`${TREE}/問い - 声をかけるか.md`, `${TREE}/資料 メモ.md`]) {
     await openNote(page, note)
     await electronClipboard(page, SENTINEL)
     await runCommand(page)

@@ -32,9 +32,45 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.issue-tree-view .issue-tree-branch-self.is-missing .issue-tree-name {
-	color: var(--text-faint);
-	text-decoration: line-through;
+.issue-tree-view .issue-tree-ambiguous {
+	flex-shrink: 0;
+	margin-inline-start: var(--size-4-2);
+	color: var(--text-warning);
+	font-size: var(--font-ui-smaller);
+}
+
+.issue-tree-view .issue-tree-orphan {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	padding-bottom: var(--size-4-2);
+	margin-bottom: var(--size-4-2);
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+}
+
+.issue-tree-view .issue-tree-orphan-title {
+	font-weight: var(--font-semibold);
+}
+
+.issue-tree-view .issue-tree-orphan-reason,
+.issue-tree-view .issue-tree-orphan-import {
+	color: var(--text-muted);
+}
+
+.issue-tree-view .issue-tree-import-button {
+	margin-top: var(--size-2-2);
+}
+
+.issue-tree-import .issue-tree-import-problem {
+	color: var(--text-error);
+	font-size: var(--font-ui-small);
+}
+
+.issue-tree-import .issue-tree-import-keys,
+.issue-tree-import .issue-tree-import-reattached {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
 }
 
 .issue-tree-view .issue-tree-branch .tree-item-children {

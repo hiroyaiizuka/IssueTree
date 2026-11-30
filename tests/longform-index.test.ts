@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { type IssueTreeNode, trailTo } from '../src/core/issue-tree';
-import { arraysToIndentedScenes, readLongformIndex, updateIndexPaths } from '../src/core/longform-index';
+import { arraysToIndentedScenes, readLongformIndex, sceneParents, scenePath } from '../src/core/longform-index';
 
-// 名前と子だけを見る形に縮める。
-function shape(nodes: IssueTreeNode[]): unknown[] {
-	return nodes.map((node) => (node.children.length === 0 ? node.name : { [node.name]: shape(node.children) }));
+/** 場面の名前と、その親の名前（根の段は null）。 */
+function parentNames(scenes: unknown): [string, string | null][] {
+	const flat = arraysToIndentedScenes(scenes);
+	const parents = sceneParents(flat);
+	return flat.map((scene, i) => {
+		const parent = parents[i];
+		return [scene.title, parent === null || parent === undefined ? null : flat[parent]!.title];
+	});
 }
 
 describe('arraysToIndentedScenes', () => {
@@ -34,60 +38,54 @@ describe('arraysToIndentedScenes', () => {
 	});
 });
 
-describe('readLongformIndex', () => {
-	const ownerShape = {
-		longform: {
-			format: 'scenes',
-			title: '読書会の集客',
-			workflow: 'Default Workflow',
-			sceneFolder: '/',
-			scenes: [
-				'木の全体',
-				'枝0 何を回すか',
-				['詰まりの場所', '告知の実務タスク'],
-				'枝1 改善のループ',
-				['問い - 始まるか', '問い - 数字は届くか'],
-				'資料1 調査レポート',
-			],
-			ignoredFiles: [],
-		},
-	};
-
-	it('builds the tree in the same order and nesting as scenes', () => {
-		const reading = readLongformIndex('読書会/Index.md', ownerShape);
-		expect(reading?.kind).toBe('tree');
-		if (reading?.kind !== 'tree') return;
-		expect(reading.tree.title).toBe('読書会の集客');
-		expect(reading.tree.branchFolder).toBe('読書会');
-		expect(shape(reading.tree.roots)).toEqual([
-			'木の全体',
-			{ '枝0 何を回すか': ['詰まりの場所', '告知の実務タスク'] },
-			{ '枝1 改善のループ': ['問い - 始まるか', '問い - 数字は届くか'] },
-			'資料1 調査レポート',
+describe('sceneParents', () => {
+	it('gives each scene the last scene before it with a smaller indent', () => {
+		expect(parentNames(['木の全体', '枝0', ['詰まり', '告知'], '枝1', ['始まるか']])).toEqual([
+			['木の全体', null],
+			['枝0', null],
+			['詰まり', '枝0'],
+			['告知', '枝0'],
+			['枝1', null],
+			['始まるか', '枝1'],
 		]);
-		expect(reading.tree.roots[1]?.children[0]?.path).toBe('読書会/詰まりの場所.md');
 	});
 
-	it('gives each scene the parent before it with a smaller indent, even when indents skip', () => {
-		const reading = readLongformIndex('Index.md', {
-			longform: { format: 'scenes', scenes: [[['first scene'], 'second scene'], 'third scene', [[[[[['fourth']]]]]]] },
-		});
-		if (reading?.kind !== 'tree') throw new Error('expected a tree');
-		expect(shape(reading.tree.roots)).toEqual(['first scene', 'second scene', { 'third scene': ['fourth'] }]);
+	it('accepts indents that skip, putting a scene with no shallower scene before it at the root', () => {
+		expect(parentNames([[['first scene'], 'second scene'], 'third scene', [[[[[['fourth']]]]]]])).toEqual([
+			['first scene', null],
+			['second scene', null],
+			['third scene', null],
+			['fourth', 'third scene'],
+		]);
 	});
 
 	it('keeps an existing parent when a deeper scene follows a shallower one', () => {
-		const reading = readLongformIndex('Index.md', {
-			longform: { format: 'scenes', scenes: ['a', [['deep'], 'child'], 'b'] },
+		expect(parentNames(['a', [['deep'], 'child'], 'b'])).toEqual([
+			['a', null],
+			['deep', 'a'],
+			['child', 'a'],
+			['b', null],
+		]);
+	});
+});
+
+describe('readLongformIndex', () => {
+	it('reads the title, the branch folder and the scenes of a scenes index', () => {
+		const index = readLongformIndex('読書会/Index.md', {
+			longform: { format: 'scenes', title: '読書会の集客', sceneFolder: '/', scenes: ['木の全体', ['詰まり']], ignoredFiles: [] },
 		});
-		if (reading?.kind !== 'tree') throw new Error('expected a tree');
-		expect(shape(reading.tree.roots)).toEqual([{ a: ['deep', 'child'] }, 'b']);
+		expect(index).toEqual({
+			indexPath: '読書会/Index.md',
+			title: '読書会の集客',
+			branchFolder: '読書会',
+			scenes: [{ title: '木の全体', indent: 0 }, { title: '詰まり', indent: 1 }],
+		});
 	});
 
 	it('resolves notes under sceneFolder relative to the index folder', () => {
 		const at = (indexPath: string, sceneFolder: string | undefined) => {
-			const reading = readLongformIndex(indexPath, { longform: { format: 'scenes', sceneFolder, scenes: ['x'] } });
-			return reading?.kind === 'tree' ? reading.tree.roots[0]?.path : undefined;
+			const index = readLongformIndex(indexPath, { longform: { format: 'scenes', sceneFolder, scenes: ['x'] } });
+			return index ? scenePath(index, 'x') : undefined;
 		};
 		expect(at('Index.md', '/')).toBe('x.md');
 		expect(at('Index.md', undefined)).toBe('x.md');
@@ -98,57 +96,14 @@ describe('readLongformIndex', () => {
 	});
 
 	it('falls back to the index name when there is no title', () => {
-		const reading = readLongformIndex('p/My Index.md', { longform: { format: 'scenes', scenes: [] } });
-		expect(reading?.kind === 'tree' && reading.tree.title).toBe('My Index');
+		expect(readLongformIndex('p/My Index.md', { longform: { format: 'scenes', scenes: [] } })?.title).toBe('My Index');
 	});
 
-	it('does not treat a single-note project as a tree', () => {
-		expect(readLongformIndex('Draft.md', { longform: { format: 'single', title: 'x' } })).toEqual({
-			kind: 'single-note',
-			indexPath: 'Draft.md',
-		});
-	});
-
-	it('returns null for notes without longform or with an unknown format', () => {
+	it('returns null for a single-note project, notes without longform and unknown formats', () => {
+		expect(readLongformIndex('Draft.md', { longform: { format: 'single', title: 'x' } })).toBeNull();
 		expect(readLongformIndex('a.md', undefined)).toBeNull();
 		expect(readLongformIndex('a.md', { type: 'issue-tree' })).toBeNull();
 		expect(readLongformIndex('a.md', { longform: { format: 'other' } })).toBeNull();
 		expect(readLongformIndex('a.md', { longform: 'scenes' })).toBeNull();
-	});
-});
-
-describe('trailTo', () => {
-	const reading = readLongformIndex('Index.md', {
-		longform: { format: 'scenes', scenes: ['a', ['b', ['c']], 'c'] },
-	});
-	if (reading?.kind !== 'tree') throw new Error('expected a tree');
-	const { tree } = reading;
-
-	it('returns the branches from the root down to the note', () => {
-		expect(trailTo(tree.roots, 'b.md')?.map((node) => node.name)).toEqual(['a', 'b']);
-	});
-
-	it('uses the first match in scene order when a name appears twice', () => {
-		expect(trailTo(tree.roots, 'c.md')?.map((node) => node.name)).toEqual(['a', 'b', 'c']);
-	});
-
-	it('returns null for a note outside the tree', () => {
-		expect(trailTo(tree.roots, 'z.md')).toBeNull();
-	});
-});
-
-describe('updateIndexPaths', () => {
-	it('adds a note that gains longform, drops one that loses it, and reports both', () => {
-		const paths = new Set(['old/Index.md']);
-		expect(updateIndexPaths(paths, 'new/Index.md', { longform: { format: 'scenes' } })).toBe(true);
-		expect(updateIndexPaths(paths, 'old/Index.md', { type: 'issue-tree' })).toBe(true);
-		expect([...paths]).toEqual(['new/Index.md']);
-	});
-
-	it('reports false for a note that was never an index', () => {
-		const paths = new Set<string>();
-		expect(updateIndexPaths(paths, 'a.md', { type: 'issue-tree' })).toBe(false);
-		expect(updateIndexPaths(paths, 'b.md', undefined)).toBe(false);
-		expect(paths.size).toBe(0);
 	});
 });

@@ -3,7 +3,7 @@ import { PLUGIN_ID } from "../obsidian/paths"
 
 // The command IDs the plugin registers. Once released they are stable API:
 // add to this list, never rename. Keep it in sync with src/.
-const COMMAND_IDS = ["open-tree", "hand-branch-to-ai"].map(
+const COMMAND_IDS = ["open-tree", "hand-branch-to-ai", "import-longform-tree"].map(
   (id) => `${PLUGIN_ID}:${id}`,
 )
 

@@ -1,6 +1,7 @@
 import { type App, getFrontMatterInfo, MarkdownView, Notice, type TFile } from 'obsidian';
 import { buildHandoffBundle } from './core/handoff-bundle';
 import type { IssueTree } from './core/issue-tree';
+import { parentFolder } from './core/vault-links';
 import { t } from './strings';
 import { treeListingBranch } from './tree-location';
 
@@ -26,7 +27,7 @@ export async function readHandoffBundle(app: App, file: TFile, tree: IssueTree):
 		tree,
 		branchPath: file.path,
 		noteBody: content.slice(getFrontMatterInfo(content).contentStart),
-		destination: { folder: tree.branchFolder, indexPath: tree.indexPath },
+		destination: { folder: parentFolder(file.path) },
 	});
 }
 
