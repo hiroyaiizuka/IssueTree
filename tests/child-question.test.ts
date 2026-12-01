@@ -49,9 +49,11 @@ describe('childQuestionName', () => {
 		expect(bytes(`問い - ${family.repeat(13)}.md`)).toBe(246);
 		expect(bytes(`問い - ${family.repeat(14)}.md`)).toBeGreaterThan(255);
 
-		// NFC turns e + U+0301 into é; U+0302 stays a combining mark. 4 bytes a grapheme, so the bytes stop it at 60.
+		// NFC turns e + U+0301 into é; U+0302 stays a combining mark: 2 code points a grapheme, so 40 graphemes.
 		const accented = 'e\u0301\u0302';
-		expect(nameOf(accented.repeat(90))).toBe(`問い - ${'\u00e9\u0302'.repeat(60)}`);
+		expect(nameOf(accented.repeat(90))).toBe(`問い - ${'\u00e9\u0302'.repeat(40)}`);
+		// 79 code points leave no room for one more two-code-point grapheme.
+		expect(nameOf(`${'a'.repeat(79)}${accented}`)).toBe(`問い - ${'a'.repeat(79)}`);
 	});
 
 	it('keeps the whole file name, numbering and extension included, within 255 bytes of UTF-8', () => {
@@ -65,6 +67,10 @@ describe('childQuestionName', () => {
 		expect(second.numbered).toBe(true);
 		expect(second.name.endsWith(' 2')).toBe(true);
 		expect(bytes(`${second.name}.md`)).toBeLessThanOrEqual(255);
+	});
+
+	it('turns the spaces normalizePath rewrites into plain spaces, so the name matches the path it gets', () => {
+		expect(nameOf('a\u00A0b\u202Fc')).toBe('問い - a b c');
 	});
 
 	it('trims a space left at the cut', () => {

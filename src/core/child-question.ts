@@ -8,6 +8,8 @@ const EMPTY_QUESTION = '問い';
 
 /** OS がファイル名に使えない文字と、Obsidian のリンクを壊す文字。 */
 const UNSAFE_CHARACTERS = /[/\\:*?"<>|#^[\]]/g;
+/** Obsidian の normalizePath が空白に直す文字。先に直しておき、重なりの判定と実際のパスを揃える。 */
+const PATH_SPACES = /[\u00A0\u202F]/g;
 
 const encoder = new TextEncoder();
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -24,7 +26,7 @@ export interface ChildQuestionName {
  * Vault のどこかに同じ名前（大文字と小文字・NFC と NFD の違いは同じとみなす）があれば true を返す。
  */
 export function childQuestionName(question: string, isTaken: (name: string) => boolean): ChildQuestionName {
-	const text = question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ');
+	const text = question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' ');
 	for (let n = 1; ; n++) {
 		const suffix = n === 1 ? '' : ` ${n}`;
 		const name = `${QUESTION_PREFIX}${fitQuestion(text, suffix)}${suffix}`;
@@ -32,17 +34,21 @@ export function childQuestionName(question: string, isTaken: (name: string) => b
 	}
 }
 
-/** 書記素の切れ目で、80 文字以内かつファイル名全体が 255 バイト以内になるまで切り、前後の空白と `.` を落とす。 */
+/**
+ * 書記素の切れ目で、80 文字（コードポイント。取り込みの根の名前と AI への束の規則と同じ数え方）以内かつ
+ * ファイル名全体が 255 バイト以内になるまで切り、前後の空白と `.` を落とす。
+ */
 function fitQuestion(text: string, suffix: string): string {
-	let budget = MAX_FILE_NAME_BYTES - byteLength(`${QUESTION_PREFIX}${suffix}${EXTENSION}`);
+	let bytesLeft = MAX_FILE_NAME_BYTES - byteLength(`${QUESTION_PREFIX}${suffix}${EXTENSION}`);
+	let charsLeft = MAX_QUESTION_LENGTH;
 	let fitted = '';
-	let count = 0;
 	for (const { segment } of graphemes.segment(text)) {
 		const bytes = byteLength(segment);
-		if (count === MAX_QUESTION_LENGTH || bytes > budget) break;
+		const chars = [...segment].length;
+		if (bytes > bytesLeft || chars > charsLeft) break;
 		fitted += segment;
-		budget -= bytes;
-		count += 1;
+		bytesLeft -= bytes;
+		charsLeft -= chars;
 	}
 	return fitted.replace(/^[\s.]+|[\s.]+$/g, '') || EMPTY_QUESTION;
 }

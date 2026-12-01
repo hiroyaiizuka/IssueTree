@@ -79,16 +79,16 @@
 	border-inline-start: var(--border-width) solid var(--background-modifier-border);
 }
 
+/* 押せる物は見えるようにしておく（モバイルには hover が無い）。ふだんは薄く、行に乗ると濃くする。 */
 .issue-tree-view .issue-tree-add-child {
 	flex-shrink: 0;
 	margin-inline-start: auto;
 	padding: 0 var(--size-2-1);
-	opacity: 0;
+	color: var(--text-faint);
 }
 
-.issue-tree-view .issue-tree-branch-self:hover .issue-tree-add-child,
-.issue-tree-view .issue-tree-add-child:focus-visible {
-	opacity: 1;
+.issue-tree-view .issue-tree-branch-self:hover .issue-tree-add-child {
+	color: var(--text-muted);
 }
 
 .issue-tree-view .issue-tree-attach-button {

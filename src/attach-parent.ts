@@ -71,7 +71,10 @@ class AttachParentModal extends FuzzySuggestModal<ParentChoice> {
 	}
 }
 
-/** 選んだ親の子の末尾に入れる。書くのはそのノートの `parent` と `order` だけ（`order` を書かない規則なら消す）。 */
+/**
+ * 選んだ親の子の末尾に入れる。書くのはそのノートの `parent` と `order` だけ（`order` を書かない規則なら消す）。
+ * 今の親を選び直したとき（親があいまいなリンクをパス付きに直すだけ）は、並びを変えないよう `order` に触らない。
+ */
 async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPath: string): Promise<void> {
 	// 画面を開いた後に木が変わっていてもよいよう、選んだ時点の木で確かめ直す（自分や子孫を親にしない）。
 	const { forest } = readForest(app);
@@ -80,21 +83,31 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 		new Notice(t.attachChanged);
 		return;
 	}
-	const link = shortestLink(parentPath, file.path, vaultNoteIndex(app));
-	const order = writes.appendOrder(app, forest, parentPath, file.path);
+	const vault = vaultNoteIndex(app);
+	const current = readParentLink(app, file, app.metadataCache.getFileCache(file), vault);
+	const sameParent = current.kind === 'link' && current.resolvedPath === parentPath;
+	const link = shortestLink(parentPath, file.path, vault);
+	const appended = sameParent ? null : writes.appendOrder(app, forest, parentPath, file.path);
 	const before = writes.cachedPlace(app, file.path);
+	let order: number | null = null;
 	let written = false;
 	try {
 		await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 			// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。
 			if (frontmatter.type !== 'issue-tree' || frontmatter.root === true) return;
 			frontmatter.parent = link;
-			if (order === null) delete frontmatter.order;
-			else frontmatter.order = order;
+			if (sameParent) {
+				order = numericOrder(frontmatter.order);
+			} else {
+				order = appended;
+				if (appended === null) delete frontmatter.order;
+				else frontmatter.order = appended;
+			}
 			written = true;
 		});
 	} catch (error) {
 		console.error(`IssueTree: could not attach ${file.path}`, error);
+		written = false;
 	}
 	if (!written) {
 		new Notice(t.attachFailed(file.basename));
@@ -102,4 +115,8 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	}
 	writes.record(file.path, { parentPath, order }, before);
 	new Notice(t.attached(file.basename, parent.basename));
+}
+
+function numericOrder(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
