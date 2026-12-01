@@ -1,4 +1,5 @@
 import { type App, type CachedMetadata, getLinkpath, type TFile } from 'obsidian';
+import { numericOrder } from './core/child-order';
 import { type IssueTree, isIssueTreeNote } from './core/issue-tree';
 import { type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
 import { buildForest, type ParentLink, type ParentLinkForest, type TreeNote } from './core/parent-links';
@@ -48,11 +49,10 @@ export function readForest(app: App): { forest: ParentLinkForest; signatures: Ma
 		if (signature !== null) signatures.set(file.path, signature);
 		const frontmatter = cache?.frontmatter;
 		if (!isIssueTreeNote(frontmatter)) return [];
-		const order: unknown = frontmatter?.order;
 		return [{
 			path: file.path,
 			root: frontmatter?.root === true,
-			order: typeof order === 'number' && Number.isFinite(order) ? order : null,
+			order: numericOrder(frontmatter?.order),
 			parent: readParentLink(app, file, cache, vault),
 		}];
 	});

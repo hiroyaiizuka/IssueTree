@@ -107,7 +107,8 @@ class AddChildModal extends Modal {
 			await app.vault.create(path, childQuestionNote({
 				parent: shortestLink(parent.path, path, index),
 				order,
-				updated: moment().format('YYYY-MM-DD'),
+				// 利用者の時間帯の日付。数字は、表示の言語によらず ASCII で書く。
+				updated: moment().locale('en').format('YYYY-MM-DD'),
 			}));
 		} catch (error) {
 			console.error(`IssueTree: could not create ${path}`, error);

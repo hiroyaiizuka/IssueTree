@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { appendOrder, type ChildPlace, childOrders } from './core/child-order';
+import { appendOrder, type ChildPlace, childOrders, numericOrder } from './core/child-order';
 import type { ParentLinkForest } from './core/parent-links';
 import type { NoteIndex } from './core/vault-links';
 import { readParentLink, vaultNoteIndex } from './tree-location';
@@ -44,9 +44,5 @@ function cachedPlace(app: App, path: string, index: NoteIndex): string {
 	const cache = file && app.metadataCache.getFileCache(file);
 	if (!file || !cache?.frontmatter) return 'absent';
 	const parent = readParentLink(app, file, cache, index);
-	const order: unknown = cache.frontmatter.order;
-	return JSON.stringify([
-		parent.kind === 'link' ? parent.resolvedPath : null,
-		typeof order === 'number' && Number.isFinite(order) ? order : null,
-	]);
+	return JSON.stringify([parent.kind === 'link' ? parent.resolvedPath : null, numericOrder(cache.frontmatter.order)]);
 }

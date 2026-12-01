@@ -15,7 +15,7 @@
 }
 
 .issue-tree-view .issue-tree-crumb:hover,
-.issue-tree-view .issue-tree-crumb:last-child {
+.issue-tree-view .issue-tree-crumb.is-current {
 	color: var(--text-normal);
 }
 
@@ -34,6 +34,7 @@
 
 .issue-tree-view .issue-tree-ambiguous {
 	flex-shrink: 0;
+	cursor: var(--cursor);
 	margin-inline-start: var(--size-4-2);
 	color: var(--text-warning);
 	font-size: var(--font-ui-smaller);

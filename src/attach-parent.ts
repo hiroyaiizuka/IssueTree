@@ -1,5 +1,7 @@
-import { type App, type FuzzyMatch, FuzzySuggestModal, Notice, type TFile } from 'obsidian';
+import { type App, type FuzzyMatch, FuzzySuggestModal, getFrontMatterInfo, Notice, parseYaml, type TFile } from 'obsidian';
+import { numericOrder } from './core/child-order';
 import { isIssueTreeNote } from './core/issue-tree';
+import { isRecord } from './core/longform-index';
 import { type ParentChoice, parentChoices } from './core/parent-links';
 import { shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
@@ -92,9 +94,12 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	let order: number | null = null;
 	let written = false;
 	try {
+		// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。processFrontMatter は何も変えなくても
+		// ファイルを書き直すので、書かないノートは先に読んで外す。
+		const current: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
+		if (!isRecord(current) || !canAttach(current)) throw new Error('not an issue-tree branch any more');
 		await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-			// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。
-			if (frontmatter.type !== 'issue-tree' || frontmatter.root === true) return;
+			if (!canAttach(frontmatter)) return;
 			frontmatter.parent = link;
 			if (sameParent) {
 				order = numericOrder(frontmatter.order);
@@ -117,6 +122,6 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	new Notice(t.attached(file.basename, parent.basename));
 }
 
-function numericOrder(value: unknown): number | null {
-	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+function canAttach(frontmatter: Record<string, unknown>): boolean {
+	return isIssueTreeNote(frontmatter) && frontmatter.root !== true;
 }

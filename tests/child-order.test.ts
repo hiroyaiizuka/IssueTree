@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendOrder, type ChildPlace, childOrders } from '../src/core/child-order';
+import { appendOrder, type ChildPlace, childOrders, numericOrder } from '../src/core/child-order';
 
 describe('appendOrder', () => {
 	it('is 10 when there are no siblings yet', () => {
@@ -15,6 +15,17 @@ describe('appendOrder', () => {
 	it('is null (write no order) when any sibling has no numeric order', () => {
 		expect(appendOrder([10, null, 20])).toBeNull();
 		expect(appendOrder([null])).toBeNull();
+	});
+});
+
+describe('numericOrder', () => {
+	it('reads only a finite number, as a sibling without order otherwise', () => {
+		expect(numericOrder(20)).toBe(20);
+		expect(numericOrder(-2.5)).toBe(-2.5);
+		expect(numericOrder('20')).toBeNull();
+		expect(numericOrder(Number.NaN)).toBeNull();
+		expect(numericOrder(Number.POSITIVE_INFINITY)).toBeNull();
+		expect(numericOrder(undefined)).toBeNull();
 	});
 });
 

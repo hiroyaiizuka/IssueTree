@@ -160,11 +160,14 @@ export class TreeView extends ItemView {
 
 	private renderTree(tree: IssueTree, trail: IssueTreeNode[]): void {
 		const crumbs = this.contentEl.createDiv({ cls: 'issue-tree-breadcrumb' });
-		linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
+		let last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
 		for (const node of trail) {
 			crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
-			linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
+			last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
 		}
+		last.addClass('is-current');
+		// 根の直下に足す入口（根は枝の行に出ないので、パンくずの端に置く。枝がまだ無い木でも押せる）。
+		addChildButton(crumbs, tree.title, tree.rootPath);
 		this.renderBranches(tree.roots, trail[trail.length - 1], true);
 	}
 
@@ -199,11 +202,10 @@ export class TreeView extends ItemView {
 				self.createSpan({ cls: 'issue-tree-number', text: number });
 				self.createSpan({ cls: 'tree-item-inner issue-tree-name', text: node.name });
 				if (node.ambiguousParent) {
+					// 押すと「親を付ける」（今解けている親が選ばれた状態で開く）。
 					self.createSpan({ cls: 'issue-tree-ambiguous', text: t.ambiguousParent, attr: { title: t.ambiguousParentHint } });
 				}
-				if (addable) {
-					setIcon(self.createSpan({ cls: 'clickable-icon issue-tree-add-child', attr: { 'aria-label': t.addChildQuestion } }), 'plus');
-				}
+				if (addable) addChildButton(self, node.name, node.path);
 				if (node.children.length > 0) {
 					renderNodes(item.createDiv({ cls: 'tree-item-children' }), node.children, `${number}.`);
 				}
@@ -231,8 +233,14 @@ export class TreeView extends ItemView {
 			return;
 		}
 		if (target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
+		else if (target?.closest('.issue-tree-ambiguous')) this.actions.attachParentOf(file);
 		else void this.app.workspace.getLeaf(paneType).openFile(file);
 	}
+}
+
+function addChildButton(parent: HTMLElement, name: string, path: string): void {
+	const button = parent.createSpan({ cls: 'clickable-icon issue-tree-add-child', attr: { 'aria-label': t.addChildTo(name) } });
+	setIcon(linkTo(button, name, path), 'plus');
 }
 
 function linkTo(el: HTMLElement, name: string, path: string): HTMLElement {

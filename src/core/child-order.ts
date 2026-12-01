@@ -6,6 +6,11 @@ export interface ChildPlace {
 	order: number | null;
 }
 
+/** frontmatter の `order` の値。数（有限）でなければ「`order` を持たない」と数える。 */
+export function numericOrder(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 /**
  * 兄弟の `order` から、末尾に入れる子の `order` を決める。兄弟が無ければ 10、みな数なら最大＋10、
  * 数でない（無い）兄弟が 1 つでもあれば null（書かない）。
