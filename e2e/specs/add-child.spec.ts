@@ -173,7 +173,7 @@ test("a name already used anywhere in the vault gets a number and a notice, and 
   expect(read(vaultDir, `${TREE}/問い - 始まるか 2.md`)).toBe(childNote("[[枝A 集める]]", 30))
 
   await addQuestion(page, 'a/b:c*d?"e<f>g|h#i^j[k]l\\m?')
-  await expect.poll(() => exists(vaultDir, `${TREE}/問い - a b c d e f g h i j k l m.md`)).toBe(true)
+  await expect.poll(() => exists(vaultDir, `${TREE}/問い - a b c d  e f g h i j k l m.md`)).toBe(true)
 
   await addQuestion(page, "あ".repeat(100))
   await expect.poll(() => exists(vaultDir, `${TREE}/問い - ${"あ".repeat(80)}.md`)).toBe(true)

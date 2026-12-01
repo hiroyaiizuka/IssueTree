@@ -10,7 +10,7 @@ const TREE = "週末の勉強会"
 const ROOT = `${TREE}/${TREE}.md`
 const COMMAND = "attach-parent"
 
-const modal = (page: Page) => page.locator(".modal.issue-tree-attach")
+const modal = (page: Page) => page.locator(".issue-tree-attach")
 const suggestions = (page: Page) => modal(page).locator(".suggestion-item")
 const selected = (page: Page) => modal(page).locator(".suggestion-item.is-selected")
 const read = (vaultDir: string, note: string) => fs.readFileSync(path.join(vaultDir, note), "utf8")
@@ -101,6 +101,30 @@ test("an ambiguous parent opens with the current parent chosen, offers neither t
   await expect.poll(() => marked.allTextContents()).toEqual(["問い - 10回目に来るか"])
   await expect.poll(() => branches(page)).toContainEqual([1, "問い - 2回目に来るか"])
   await expect.poll(() => branches(page)).toContainEqual([2, "問い - 声をかけるか"])
+})
+
+test("choosing the current parent again only adds the path to the link, and the note keeps its place", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  const note = `${TREE}/問い - いつ出すか.md`
+  const original = read(vaultDir, note)
+  await page.evaluate(async () => {
+    await window.app.vault.createFolder("別フォルダ")
+    await window.app.vault.create("別フォルダ/枝A 集める.md", "A plain note that happens to share the name.\n")
+  })
+
+  await openNote(page, note)
+  await runCommand(page, COMMAND)
+  await expect(selected(page)).toContainText(`${TREE} › 枝A 集める`)
+  await page.keyboard.press("Enter")
+
+  // order: 10 stays: putting it at the end would have written 30.
+  await expect.poll(() => read(vaultDir, note)).toBe(original.replace('parent: "[[枝A 集める]]"', `parent: "[[${TREE}/枝A 集める]]"`))
+  await openTree(page)
+  await expect.poll(async () => (await branches(page)).slice(0, 3)).toEqual([
+    [0, "枝A 集める"],
+    [1, "問い - いつ出すか"],
+    [1, "問い - 誰に届けるか"],
+  ])
 })
 
 test("the command is offered only on branches without a parent or with an ambiguous parent", async ({ obsidian }) => {
