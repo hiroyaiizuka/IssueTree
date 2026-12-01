@@ -2,6 +2,7 @@ import { type App, debounce, ItemView, Keymap, Notice, type PaneType, setIcon, t
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import type { LongformIndex } from './core/longform-index';
 import type { OrphanReason, ParentLinkForest } from './core/parent-links';
+import { canAttachOrphan } from './attach-parent';
 import { t } from './strings';
 import { longformIndexFor, readForest, readLongformIndexes, treeSignature } from './tree-location';
 
@@ -175,7 +176,7 @@ export class TreeView extends ItemView {
 		const box = this.contentEl.createDiv({ cls: 'issue-tree-orphan' });
 		box.createDiv({ cls: 'issue-tree-orphan-title', text: t.orphanTitle });
 		box.createDiv({ cls: 'issue-tree-orphan-reason', text: orphanReasonText(reason) });
-		box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
+		if (canAttachOrphan(reason)) box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
 		if (importable) this.renderImportHint(box);
 		// 親の無い枝は木に入っていないので、子を足す「＋」を出さない。
 		this.renderBranches([node], node, false);

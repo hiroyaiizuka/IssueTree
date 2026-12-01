@@ -2,11 +2,11 @@ import { type App, type FuzzyMatch, FuzzySuggestModal, getFrontMatterInfo, Notic
 import { numericOrder } from './core/child-order';
 import { isIssueTreeNote } from './core/issue-tree';
 import { isRecord } from './core/longform-index';
-import { type ParentChoice, parentChoices } from './core/parent-links';
+import { type OrphanReason, type ParentChoice, parentChoices } from './core/parent-links';
 import { shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
-import { readForest, readParentLink, vaultNoteIndex } from './tree-location';
+import { notePlace, readForest, readParentLink, vaultNoteIndex } from './tree-location';
 
 /** コマンド attach-parent の checkCallback。「親の無い枝」か「親があいまい」の枝を開いているときだけ出す。 */
 export function attachParentCheck(app: App, writes: RecentChildWrites): (checking: boolean) => boolean {
@@ -29,13 +29,18 @@ export function openAttachParent(app: App, writes: RecentChildWrites, file: TFil
 	new AttachParentModal(app, writes, file, choices, current).open();
 }
 
+/**
+ * 自分の `parent` が原因で木に着かない枝と、親があいまいな枝。祖先が親の無い枝なだけのノートは外す
+ * （自分の `parent` は正しいので、書き換えると祖先から離れてしまう。直すのは祖先）。
+ */
 function needsParent(app: App, file: TFile): boolean {
-	// コマンドの一覧を開くたびに呼ばれるので、枝になりえないノートでは Vault 全体を読まない。
-	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-	if (!isIssueTreeNote(frontmatter) || frontmatter?.root === true) return false;
-	const place = readForest(app).forest.place(file.path);
-	if (place?.kind === 'orphan') return true;
+	const place = notePlace(app, file);
+	if (place?.kind === 'orphan') return canAttachOrphan(place.reason);
 	return place?.kind === 'branch' && place.trail[place.trail.length - 1]?.ambiguousParent === true;
+}
+
+export function canAttachOrphan(reason: OrphanReason): boolean {
+	return reason.kind !== 'orphan-ancestor';
 }
 
 /** 木のノートを選ぶ画面。選んだときだけ、開いているノート 1 枚の `parent` と `order` を書く。 */
@@ -66,6 +71,8 @@ class AttachParentModal extends FuzzySuggestModal<ParentChoice> {
 		if (match.item.path === this.current) {
 			el.createSpan({ cls: 'issue-tree-attach-current', text: t.attachCurrentParent });
 		}
+		// 同じ名前の根や枝を見分けられるよう、パスを添える。
+		el.createDiv({ cls: 'issue-tree-attach-path', text: match.item.path });
 	}
 
 	onChooseItem(choice: ParentChoice): void {
@@ -96,8 +103,8 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	try {
 		// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。processFrontMatter は何も変えなくても
 		// ファイルを書き直すので、書かないノートは先に読んで外す。
-		const current: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
-		if (!isRecord(current) || !canAttach(current)) throw new Error('not an issue-tree branch any more');
+		const onDisk: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
+		if (!isRecord(onDisk) || !canAttach(onDisk)) throw new Error('not an issue-tree branch any more');
 		await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 			if (!canAttach(frontmatter)) return;
 			frontmatter.parent = link;

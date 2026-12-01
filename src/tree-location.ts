@@ -2,7 +2,7 @@ import { type App, type CachedMetadata, getLinkpath, type TFile } from 'obsidian
 import { numericOrder } from './core/child-order';
 import { type IssueTree, isIssueTreeNote } from './core/issue-tree';
 import { type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
-import { buildForest, type ParentLink, type ParentLinkForest, type TreeNote } from './core/parent-links';
+import { buildForest, type NotePlace, type ParentLink, type ParentLinkForest, type TreeNote } from './core/parent-links';
 import { indexNotes, isAmbiguousLink, type NoteIndex } from './core/vault-links';
 
 // metadata cache から親リンクの木を組む薄い層。読むだけで、ファイルは書き換えない。
@@ -59,12 +59,16 @@ export function readForest(app: App): { forest: ParentLinkForest; signatures: Ma
 	return { forest: buildForest(notes), signatures };
 }
 
+/** そのノートの木の中での居場所。`type: issue-tree` でないノートでは null。 */
+export function notePlace(app: App, file: TFile): NotePlace | null {
+	// コマンドの一覧を開くたびに呼ばれるので、木のノートでなければ Vault 全体を読まない。
+	if (!isIssueTreeNote(app.metadataCache.getFileCache(file)?.frontmatter)) return null;
+	return readForest(app).forest.place(file.path);
+}
+
 /** そのノートを枝として持つ木。根や木の外のノートでは null。 */
 export function treeListingBranch(app: App, file: TFile): IssueTree | null {
-	// コマンドの一覧を開くたびに呼ばれるので、枝になりえないノートでは Vault 全体を読まない。
-	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-	if (!isIssueTreeNote(frontmatter) || !('parent' in (frontmatter ?? {}))) return null;
-	const place = readForest(app).forest.place(file.path);
+	const place = notePlace(app, file);
 	return place?.kind === 'branch' ? place.tree : null;
 }
 

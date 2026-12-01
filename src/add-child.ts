@@ -1,10 +1,9 @@
 import { type App, Modal, moment, Notice, normalizePath, Setting, type TFile } from 'obsidian';
 import { childQuestionName, childQuestionNote } from './core/child-question';
-import { isIssueTreeNote } from './core/issue-tree';
 import { nameKey, type NoteIndex, parentFolder, shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
-import { readForest, vaultNoteIndex } from './tree-location';
+import { notePlace, readForest, vaultNoteIndex } from './tree-location';
 
 /** コマンド add-child-question の checkCallback。開いているノートが木の根か、木に載っている枝のときだけ出す。 */
 export function addChildCheck(app: App, writes: RecentChildWrites): (checking: boolean) => boolean {
@@ -22,11 +21,8 @@ export function openAddChild(app: App, writes: RecentChildWrites, parent: TFile)
 }
 
 function isOnTree(app: App, file: TFile): boolean {
-	// コマンドの一覧を開くたびに呼ばれるので、木に載りえないノートでは Vault 全体を読まない。
-	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-	if (!isIssueTreeNote(frontmatter) || (frontmatter?.root !== true && !('parent' in (frontmatter ?? {})))) return false;
-	const place = readForest(app).forest.place(file.path);
-	return place?.kind === 'root' || place?.kind === 'branch';
+	const kind = notePlace(app, file)?.kind;
+	return kind === 'root' || kind === 'branch';
 }
 
 /** 問いの文を入れる画面。「足す」を押したときだけ、新しいノートを 1 枚作る。親もほかのノートも書き換えない。 */

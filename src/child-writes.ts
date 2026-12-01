@@ -28,6 +28,15 @@ export class RecentChildWrites {
 		return appendOrder(childOrders(parentPath, forest.children(parentPath), recent, except));
 	}
 
+	/**
+	 * metadata cache の changed で呼ぶ。cache がそのノートについて書く前と違う値を見せたら忘れる
+	 * （appendOrder のときだけ見ると、その間に書く前の値へ戻されたときに古い値が残る）。
+	 */
+	settle(app: App, path: string): void {
+		const write = this.writes.get(path);
+		if (write && cachedPlace(app, path, vaultNoteIndex(app)) !== write.before) this.writes.delete(path);
+	}
+
 	private forgetSettled(app: App): void {
 		if (this.writes.size === 0) return;
 		const index = vaultNoteIndex(app);
