@@ -156,3 +156,21 @@ test("the panel's box for a branch without a parent opens the same picker, and c
   await page.waitForTimeout(1_000)
   expect(snapshotNotes(vaultDir)).toEqual(before)
 })
+
+test("clicking the ambiguous-parent mark in the panel opens the picker on the current parent", async ({ obsidian }) => {
+  const { page } = obsidian
+  await page.evaluate(async () => {
+    await window.app.vault.createFolder("別フォルダ")
+    await window.app.vault.create("別フォルダ/枝B 続ける.md", "A plain note that happens to share the name.\n")
+  })
+  await openNote(page, ROOT)
+  await openTree(page)
+
+  const row = panel(page).locator(".issue-tree-branch-self", { hasText: "問い - 2回目に来るか" })
+  await row.locator(".issue-tree-ambiguous").click()
+  await expect(modal(page)).toBeVisible()
+  await expect(modal(page).locator(".prompt-input")).toHaveAttribute("placeholder", /"問い - 2回目に来るか"/)
+  await expect(selected(page)).toContainText(`${TREE} › 枝B 続ける`)
+  await expect(selected(page).locator(".issue-tree-attach-current")).toHaveText("current parent")
+  await page.keyboard.press("Escape")
+})

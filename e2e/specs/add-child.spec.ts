@@ -215,3 +215,18 @@ test("the + on a branch in the panel adds under that branch, without opening it"
   expect(read(vaultDir, `${TREE}/問い - 何が続くか.md`)).toBe(childNote("[[枝B 続ける]]", null))
   expect(await activeFile(page)).toBe(ROOT)
 })
+
+test("the + at the end of the trail adds right under the root", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  await openNote(page, `${TREE}/問い - 声をかけるか.md`)
+  await openTree(page)
+
+  await panel(page).locator(".issue-tree-breadcrumb .issue-tree-add-child").click()
+  await expect(modal(page)).toContainText(`same folder as "${TREE}"`)
+  await input(page).fill("何のために集まるか")
+  await input(page).press("Enter")
+  await expect.poll(() => exists(vaultDir, `${TREE}/問い - 何のために集まるか.md`)).toBe(true)
+  expect(read(vaultDir, `${TREE}/問い - 何のために集まるか.md`)).toBe(childNote(`[[${TREE}]]`, null))
+  await openNote(page, ROOT)
+  await expect.poll(() => branches(page)).toContainEqual([0, "問い - 何のために集まるか"])
+})
