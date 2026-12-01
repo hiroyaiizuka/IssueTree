@@ -1,4 +1,4 @@
-import { type App, debounce, ItemView, Keymap, Notice, type PaneType, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
+import { type App, debounce, ItemView, Keymap, Notice, type PaneType, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import type { LongformIndex } from './core/longform-index';
 import type { OrphanReason, ParentLinkForest } from './core/parent-links';
@@ -17,6 +17,16 @@ type PanelState
 		/** 親の無い枝。importable は Longform の索引の scenes に載っているとき。 */
 		| { kind: 'orphan'; reason: OrphanReason; node: IssueTreeNode; importable: boolean };
 
+/** パネルから打つ操作。どれも、そのノートについてコマンドを打つのと同じ。 */
+export interface TreeActions {
+	/** 「Longform の木を取り込む」。 */
+	importFor(file: TFile): void;
+	/** 「問いを子として足す」。 */
+	addChildTo(file: TFile): void;
+	/** 「親を付ける」。 */
+	attachParentOf(file: TFile): void;
+}
+
 /** 木のパネルを右のサイドバーに開く（既にあればそれを前に出す）。 */
 export async function revealTreeView(app: App): Promise<void> {
 	await app.workspace.ensureSideLeaf(TREE_VIEW_TYPE, 'right', { active: true, reveal: true });
@@ -33,8 +43,7 @@ export class TreeView extends ItemView {
 	private readonly refreshSoon = debounce(() => this.refresh(), 100, true);
 	private renderedKey = '';
 
-	/** onImport は「Longform の木を取り込む」を、そのノートについて打つ。 */
-	constructor(leaf: WorkspaceLeaf, private readonly onImport: (file: TFile) => void) {
+	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions) {
 		super(leaf);
 	}
 
@@ -156,15 +165,17 @@ export class TreeView extends ItemView {
 			crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
 			linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
 		}
-		this.renderBranches(tree.roots, trail[trail.length - 1]);
+		this.renderBranches(tree.roots, trail[trail.length - 1], true);
 	}
 
 	private renderOrphan(reason: OrphanReason, node: IssueTreeNode, importable: boolean): void {
 		const box = this.contentEl.createDiv({ cls: 'issue-tree-orphan' });
 		box.createDiv({ cls: 'issue-tree-orphan-title', text: t.orphanTitle });
 		box.createDiv({ cls: 'issue-tree-orphan-reason', text: orphanReasonText(reason) });
+		box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
 		if (importable) this.renderImportHint(box);
-		this.renderBranches([node], node);
+		// 親の無い枝は木に入っていないので、子を足す「＋」を出さない。
+		this.renderBranches([node], node, false);
 	}
 
 	private renderImportHint(parent: HTMLElement): void {
@@ -173,7 +184,7 @@ export class TreeView extends ItemView {
 		hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
 	}
 
-	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined): void {
+	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined, addable: boolean): void {
 		const list = this.contentEl.createDiv({ cls: 'issue-tree-branches' });
 		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[], prefix: string) => {
 			level.forEach((node, i) => {
@@ -190,6 +201,9 @@ export class TreeView extends ItemView {
 				if (node.ambiguousParent) {
 					self.createSpan({ cls: 'issue-tree-ambiguous', text: t.ambiguousParent, attr: { title: t.ambiguousParentHint } });
 				}
+				if (addable) {
+					setIcon(self.createSpan({ cls: 'clickable-icon issue-tree-add-child', attr: { 'aria-label': t.addChildQuestion } }), 'plus');
+				}
 				if (node.children.length > 0) {
 					renderNodes(item.createDiv({ cls: 'tree-item-children' }), node.children, `${number}.`);
 				}
@@ -200,9 +214,13 @@ export class TreeView extends ItemView {
 	}
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
-		const target = event.target instanceof HTMLElement ? event.target : null;
+		const target = event.target instanceof Element ? event.target : null;
 		if (target?.closest('.issue-tree-import-button')) {
-			if (this.file) this.onImport(this.file);
+			if (this.file) this.actions.importFor(this.file);
+			return;
+		}
+		if (target?.closest('.issue-tree-attach-button')) {
+			if (this.file) this.actions.attachParentOf(this.file);
 			return;
 		}
 		const { path, name } = target?.closest<HTMLElement>('[data-path]')?.dataset ?? {};
@@ -212,7 +230,8 @@ export class TreeView extends ItemView {
 			new Notice(t.missingNote(name));
 			return;
 		}
-		void this.app.workspace.getLeaf(paneType).openFile(file);
+		if (target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
+		else void this.app.workspace.getLeaf(paneType).openFile(file);
 	}
 }
 

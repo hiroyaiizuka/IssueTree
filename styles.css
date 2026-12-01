@@ -78,3 +78,32 @@
 	padding-inline-start: var(--size-4-2);
 	border-inline-start: var(--border-width) solid var(--background-modifier-border);
 }
+
+.issue-tree-view .issue-tree-add-child {
+	flex-shrink: 0;
+	margin-inline-start: auto;
+	padding: 0 var(--size-2-1);
+	opacity: 0;
+}
+
+.issue-tree-view .issue-tree-branch-self:hover .issue-tree-add-child,
+.issue-tree-view .issue-tree-add-child:focus-visible {
+	opacity: 1;
+}
+
+.issue-tree-view .issue-tree-attach-button {
+	align-self: flex-start;
+}
+
+.issue-tree-attach .issue-tree-attach-current {
+	margin-inline-start: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.issue-tree-add-child-modal .issue-tree-add-child-under,
+.issue-tree-add-child-modal .issue-tree-add-child-preview {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	word-break: break-all;
+}
