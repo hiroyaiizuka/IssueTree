@@ -43,6 +43,8 @@ export interface ParentLinkForest {
 	trees: IssueTree[];
 	/** `type: issue-tree` のノートのパス → その居場所。 */
 	place(path: string): NotePlace | null;
+	/** そのノートを親とする（根でない）ノート。兄弟の順。 */
+	children(path: string): readonly TreeNote[];
 }
 
 const collator = new Intl.Collator('ja', { numeric: true });
@@ -121,7 +123,33 @@ export function buildForest(notes: readonly TreeNote[]): ParentLinkForest {
 		}
 	};
 
-	return { trees, place };
+	return { trees, place, children: (path) => childrenOf.get(path) ?? [] };
+}
+
+/** 「親を付ける」で選べる親：木に載っている根と枝。 */
+export interface ParentChoice {
+	path: string;
+	/** 根からそのノートまでの名前。 */
+	trail: string[];
+}
+
+/** 木に載っている根と枝のうち、self と self の子孫を除いたもの。木の並び順。 */
+export function parentChoices(trees: readonly IssueTree[], self: string): ParentChoice[] {
+	const choices: ParentChoice[] = [];
+	const visit = (nodes: readonly IssueTreeNode[], above: string[]) => {
+		for (const node of nodes) {
+			if (node.path === self) continue;
+			const trail = [...above, node.name];
+			choices.push({ path: node.path, trail });
+			visit(node.children, trail);
+		}
+	};
+	for (const tree of trees) {
+		if (tree.rootPath === self) continue;
+		choices.push({ path: tree.rootPath, trail: [tree.title] });
+		visit(tree.roots, [tree.title]);
+	}
+	return choices;
 }
 
 /** order の小さい順、同じなら名前の順。order の無いものはその後ろに名前の順。 */

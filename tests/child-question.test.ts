@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { childQuestionName, childQuestionNote } from '../src/core/child-question';
+import { indexNotes, nameKey } from '../src/core/vault-links';
+
+const free = () => false;
+const nameOf = (question: string) => childQuestionName(question, free).name;
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+describe('childQuestionName', () => {
+	it('prefixes the question', () => {
+		expect(childQuestionName('数字は届くか', free)).toEqual({ name: '問い - 数字は届くか', numbered: false });
+	});
+
+	it('turns characters a file name or a link cannot hold into spaces, then trims the ends', () => {
+		expect(nameOf('a/b\\c:d*e?f"g<h>i|j#k^l[m]n')).toBe('問い - a b c d e f g h i j k l m n');
+		expect(nameOf('届くか?')).toBe('問い - 届くか');
+		expect(nameOf('[[届くか]]')).toBe('問い - 届くか');
+	});
+
+	it('keeps full-width look-alikes, which are safe in file names and links', () => {
+		expect(nameOf('今週／来週？')).toBe('問い - 今週／来週？');
+	});
+
+	it('drops spaces and dots at both ends, and falls back to 問い when nothing is left', () => {
+		expect(nameOf('  ..届くか.. ')).toBe('問い - 届くか');
+		expect(nameOf('　届くか　')).toBe('問い - 届くか');
+		expect(nameOf('')).toBe('問い - 問い');
+		expect(nameOf('/?#')).toBe('問い - 問い');
+		expect(nameOf('...')).toBe('問い - 問い');
+	});
+
+	it('composes the question to NFC', () => {
+		const nfd = 'か\u3099くか Cafe\u0301';
+		expect(nameOf(nfd)).toBe('問い - がくか Café');
+		expect(nameOf(nfd)).toBe(nameOf(nfd).normalize('NFC'));
+	});
+
+	it('keeps a question of exactly 80 characters and cuts a longer one to 80', () => {
+		expect(nameOf('a'.repeat(80))).toBe(`問い - ${'a'.repeat(80)}`);
+		expect(nameOf('a'.repeat(81))).toBe(`問い - ${'a'.repeat(80)}`);
+		expect(nameOf('あ'.repeat(100))).toBe(`問い - ${'あ'.repeat(80)}`);
+	});
+
+	it('counts and cuts at grapheme boundaries, so emoji and combining marks stay whole', () => {
+		const family = '👨‍👩‍👧';
+		const cut = nameOf(family.repeat(81)).slice('問い - '.length);
+		// 18 bytes each: 13 fit in the 243 bytes left after the prefix and the extension.
+		expect(cut).toBe(family.repeat(13));
+		expect(bytes(`問い - ${family.repeat(13)}.md`)).toBe(246);
+		expect(bytes(`問い - ${family.repeat(14)}.md`)).toBeGreaterThan(255);
+
+		// NFC turns e + U+0301 into é; U+0302 stays a combining mark. 4 bytes a grapheme, so the bytes stop it at 60.
+		const accented = 'e\u0301\u0302';
+		expect(nameOf(accented.repeat(90))).toBe(`問い - ${'\u00e9\u0302'.repeat(60)}`);
+	});
+
+	it('keeps the whole file name, numbering and extension included, within 255 bytes of UTF-8', () => {
+		const long = '😀'.repeat(80);
+		const first = nameOf(long);
+		expect(bytes(`${first}.md`)).toBeLessThanOrEqual(255);
+		expect(bytes(`${first}.md`)).toBeGreaterThan(250);
+
+		const taken = new Set([first]);
+		const second = childQuestionName(long, (name) => taken.has(name));
+		expect(second.numbered).toBe(true);
+		expect(second.name.endsWith(' 2')).toBe(true);
+		expect(bytes(`${second.name}.md`)).toBeLessThanOrEqual(255);
+	});
+
+	it('trims a space left at the cut', () => {
+		expect(nameOf(`${'a'.repeat(79)} b`)).toBe(`問い - ${'a'.repeat(79)}`);
+	});
+
+	it('adds 2, then 3, when the name is taken anywhere in the vault, ignoring case and NFC/NFD', () => {
+		const vault = indexNotes(['木/問い - Café.md', '別/問い - cafe\u0301 2.md']);
+		const isTaken = (name: string) => vault.has(nameKey(name));
+		expect(childQuestionName('CAFÉ', isTaken)).toEqual({ name: '問い - CAFÉ 3', numbered: true });
+		expect(childQuestionName('Tea', isTaken)).toEqual({ name: '問い - Tea', numbered: false });
+	});
+});
+
+describe('childQuestionNote', () => {
+	it('writes the agreed frontmatter and the three headings', () => {
+		expect(childQuestionNote({ parent: '[[枝A 集める]]', order: 30, updated: '2026-12-02' })).toBe([
+			'---',
+			'type: issue-tree',
+			'status: draft',
+			'canonical: false',
+			'normative: false',
+			'updated: 2026-12-02',
+			'parent: "[[枝A 集める]]"',
+			'order: 30',
+			'---',
+			'',
+			'## 根拠',
+			'',
+			'## 答え合わせ',
+			'',
+			'## 次にやること',
+			'',
+		].join('\n'));
+	});
+
+	it('leaves order out when the rule says not to write it', () => {
+		const note = childQuestionNote({ parent: '[[根]]', order: null, updated: '2026-12-02' });
+		expect(note).not.toContain('order');
+		expect(note).toContain('parent: "[[根]]"\n---\n');
+	});
+
+	it('quotes a parent link that holds a double quote or a backslash', () => {
+		expect(childQuestionNote({ parent: '[[a"b\\c]]', order: 10, updated: '2026-12-02' })).toContain('parent: "[[a\\"b\\\\c]]"\n');
+	});
+});
