@@ -37,7 +37,9 @@ test("attaching a parent to a note without one writes only parent and order, and
   await runCommand(page, COMMAND)
   await expect(modal(page)).toBeVisible()
   await modal(page).locator(".prompt-input").fill("誰に届けるか")
-  await expect(selected(page)).toHaveText(`${TREE} › 枝A 集める › 問い - 誰に届けるか`)
+  await expect(selected(page)).toContainText(`${TREE} › 枝A 集める › 問い - 誰に届けるか`)
+  // The path tells apart notes that share a name.
+  await expect(selected(page).locator(".issue-tree-attach-path")).toHaveText(`${TREE}/問い - 誰に届けるか.md`)
   await page.keyboard.press("Enter")
   await expect(modal(page)).toHaveCount(0)
 
@@ -133,11 +135,19 @@ test("the command is offered only on branches without a parent or with an ambigu
     await openNote(page, note)
     await expect.poll(() => offered(page, COMMAND), { message: `offered on ${note}` }).toBe(true)
   }
-  for (const note of [ROOT, `${TREE}/問い - いつ出すか.md`, `${TREE}/問い - 声をかけるか.md`, "別の木/別の枝.md", "Welcome.md"]) {
+  // A note whose own parent is fine but whose ancestor has none: the ancestor is the one to fix.
+  const child = `${TREE}/迷子 の子.md`
+  await page.evaluate(async (p) => {
+    await window.app.vault.create(p, '---\ntype: issue-tree\nparent: "[[迷子 親なし]]"\n---\n')
+  }, child)
+  for (const note of [ROOT, `${TREE}/問い - いつ出すか.md`, `${TREE}/問い - 声をかけるか.md`, "別の木/別の枝.md", "Welcome.md", child]) {
     await openNote(page, note)
     await expect.poll(() => isCached(page, note)).toBe(true)
     expect(await offered(page, COMMAND), `not offered on ${note}`).toBe(false)
   }
+  await openTree(page)
+  await expect(panel(page).locator(".issue-tree-orphan")).toContainText("迷子 親なし")
+  await expect(panel(page).locator(".issue-tree-attach-button")).toHaveCount(0)
 })
 
 test("the panel's box for a branch without a parent opens the same picker, and closing it writes nothing", async ({ obsidian }) => {
