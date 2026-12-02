@@ -10,7 +10,7 @@ export function openWriteHypothesis(app: App, mover: BranchMover, path: string):
 
 /**
  * 当たり 1 行を入れて `hypothesis` に書く画面。「書いて確かめ始める」なら同じ 1 回の書き込みで検証中にもする。
- * Esc・×・「やめる」で閉じたときは何も書かない。
+ * 書くボタン（か Enter）を押す前に Esc・×・「やめる」で閉じたときは何も書かない。
  */
 class WriteHypothesisModal extends Modal {
 	private text = '';

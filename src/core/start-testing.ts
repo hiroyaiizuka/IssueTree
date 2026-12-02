@@ -1,6 +1,6 @@
 // 「この当たりを確かめ始める」と「当たりを書く…」（要件 PR #8 の docs/requirements.md の 4.2 と 4.4）。
 // 書くキーは `hypothesis`（当たりを書くときだけ）・`verdict`・`updated` だけで、ほかのキーの値と順序には触らない。
-import { type HitKeys, readHitKeys, type Verdict } from './hit-keys';
+import { type HitKeys, isBlank, readHitKeys, type Verdict } from './hit-keys';
 import { type AppendedLine, verdictLogLine } from './verdict-log';
 
 /** 確かめ始められる状態。`testing` は押しても何も進まず、`dropped` は「もう一度追う」で戻す。 */
@@ -20,11 +20,7 @@ export function canStartTesting(keys: HitKeys | null): boolean {
  * パネルでは当たりが空と読むが、利用者の値なので上書きしない。
  */
 export function canWriteHypothesis(frontmatter: Readonly<Record<string, unknown>> | null | undefined, today: string): boolean {
-	return startable(readHitKeys(frontmatter, today)) && blank(frontmatter?.hypothesis);
-}
-
-function blank(value: unknown): boolean {
-	return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+	return startable(readHitKeys(frontmatter, today)) && isBlank(frontmatter?.hypothesis);
 }
 
 export type HitKey = 'hypothesis' | 'verdict' | 'updated';
@@ -61,7 +57,7 @@ export function applyHitWrite(
 ): { changes: KeyChange[]; logLine: string | null } | null {
 	const keys = readHitKeys(frontmatter, today);
 	if (!startable(keys)) return null;
-	if (write.hypothesis === undefined ? keys.hypothesis === null : !blank(frontmatter.hypothesis)) return null;
+	if (write.hypothesis === undefined ? keys.hypothesis === null : !isBlank(frontmatter.hypothesis)) return null;
 	const hypothesis = write.hypothesis ?? keys.hypothesis;
 	const next: [HitKey, unknown][] = [];
 	if (write.hypothesis !== undefined) next.push(['hypothesis', write.hypothesis]);
