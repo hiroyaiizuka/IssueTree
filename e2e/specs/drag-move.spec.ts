@@ -265,13 +265,17 @@ test("when the browser takes the pointer capture away mid-drag, the drag ends an
   await showTree(page)
   const before = snapshotNotes(vaultDir)
 
+  await page.evaluate(() => {
+    window.addEventListener("pointerdown", (e) => ((window as unknown as { pressed: number }).pressed = e.pointerId), { capture: true, once: true })
+  })
   const from = await grab(page, "問い - いつ出すか")
   await hover(from, "問い - 誰に届けるか", 0.85)
   await expect(line(page)).toBeVisible()
   await page.evaluate(() => {
     const grip = document.querySelector<HTMLElement>(".issue-tree-drag-source .issue-tree-grip")
-    if (!grip) throw new Error("no grip being dragged")
-    for (const id of [1, 2, 3]) if (grip.hasPointerCapture(id)) grip.releasePointerCapture(id)
+    const id = (window as unknown as { pressed: number }).pressed
+    if (!grip?.hasPointerCapture(id)) throw new Error("the grip does not hold the pointer")
+    grip.releasePointerCapture(id)
   })
   // The browser tells the page at the next pointer event.
   await hover(from, "問い - 誰に届けるか", 0.9)

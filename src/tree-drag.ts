@@ -114,10 +114,13 @@ export class BranchDrag {
 		grip.setPointerCapture(event.pointerId);
 		const { signal } = listeners;
 		const win = grip.win;
+		const own = (e: PointerEvent) => e.pointerId === session.pointerId;
 		grip.addEventListener('pointermove', (e) => this.onMove(session, e), { signal });
 		grip.addEventListener('pointerup', (e) => this.onUp(session, e), { signal });
-		grip.addEventListener('pointercancel', () => this.cancel(), { signal });
-		grip.addEventListener('lostpointercapture', () => this.cancel(), { signal });
+		grip.addEventListener('pointercancel', (e) => own(e) && this.cancel(), { signal });
+		grip.addEventListener('lostpointercapture', (e) => own(e) && this.cancel(), { signal });
+		// 捕まえたまま次の押下が来たら、前に離したのが届かなかった。その押下では落とさず、何も書かずにやめる。
+		grip.addEventListener('pointerdown', (e) => own(e) && this.cancel(), { signal });
 		// ドラッグ中は、エディタやほかのビューより先に Esc を受ける。始める前の Esc はふだんどおり通す。
 		win.addEventListener('keydown', (e) => {
 			if (e.key !== 'Escape') return;
@@ -162,6 +165,11 @@ export class BranchDrag {
 
 	private onMove(session: Session, event: PointerEvent): void {
 		if (this.session !== session || event.pointerId !== session.pointerId) return;
+		// 主ボタンを離したのに pointerup が来ない（ほかのボタンも押していた）なら、何も書かずにやめる。
+		if ((event.buttons & 1) === 0) {
+			this.cancel();
+			return;
+		}
 		session.at = { x: event.clientX, y: event.clientY };
 		if (!session.started) {
 			if (Math.hypot(session.at.x - session.start.x, session.at.y - session.start.y) < START_DISTANCE) return;
@@ -301,6 +309,7 @@ export class BranchDrag {
 					if (this.session !== session) return;
 					this.host.expand(path);
 					session.rows = this.host.outline()?.rows ?? session.rows;
+					this.remeasure(session);
 					session.hovering = null;
 					this.update(session);
 				}, EXPAND_AFTER);
@@ -313,11 +322,29 @@ export class BranchDrag {
 			session.frame = null;
 			if (this.session !== session) return;
 			const { scroller } = this.host;
+			const step = edgeStep(scroller.getBoundingClientRect(), session.at);
+			const atEnd = step < 0 ? scroller.scrollTop <= 0 : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+			// 帯を出たか、端まで来たら止まる（次にポインタが動いたら、また確かめる）。
+			if (step === 0 || atEnd) return;
 			const before = scroller.scrollTop;
-			scroller.scrollTop = before + edgeStep(scroller.getBoundingClientRect(), session.at);
-			// 端まで来て動かなければ止まる（次にポインタが動いたら、また確かめる）。
+			scroller.scrollTop = before + step;
+			// 縮小表示などで 1px が丸められて動かなくても、端に着くまで続ける。
 			if (scroller.scrollTop !== before) this.update(session);
+			else this.keepScrolling(session);
 		});
+	}
+
+	/**
+	 * 段の幅を測り直す（ドラッグを始めたとき子の行が見えず、CSS から求めていた幅が違ったとき）。
+	 * ポインタを動かさないのに段が変わらないよう、起点をずらして今の段を保つ。
+	 */
+	private remeasure(session: Session): void {
+		const indent = this.indentWidth(session.rows, session.rtl);
+		if (indent === session.indent) return;
+		const sign = session.rtl ? -1 : 1;
+		const steps = Math.trunc((session.at.x - session.start.x) * sign / session.indent);
+		session.start = { x: session.at.x - sign * steps * indent, y: session.start.y };
+		session.indent = indent;
 	}
 
 	/**
