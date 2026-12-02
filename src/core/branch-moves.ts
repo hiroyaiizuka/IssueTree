@@ -53,7 +53,7 @@ export function planMove(forest: ParentLinkForest, path: string, kind: MoveKind,
 	const { trail, tree } = place;
 	const parentPath = trail[trail.length - 2]?.path ?? tree.rootPath;
 	const siblings = forest.children(parentPath).map((sibling) => sibling.path);
-	const shown = scope ? siblings.filter((sibling) => sibling === path || scope.visible.has(sibling)) : siblings;
+	const shown = scope ? visibleSiblings(siblings, path, scope) : siblings;
 	const index = shown.indexOf(path);
 	if (index === -1) return null;
 
@@ -101,9 +101,9 @@ export function planDrop(forest: ParentLinkForest, path: string, target: DropTar
 	const others = forest.children(target.parentPath).filter((sibling) => sibling.path !== path);
 	const moves = target.parentPath !== parentPath;
 	if (scope && !moves) {
-		const shown = siblings.filter((sibling) => sibling.path === path || scope.visible.has(sibling.path));
-		const at = shown.indexOf(self);
-		const unchanged = target.kind === 'into' ? at === shown.length - 1 : target.after === (shown[at - 1]?.path ?? null);
+		const shown = visibleSiblings(siblings.map((sibling) => sibling.path), path, scope);
+		const at = shown.indexOf(path);
+		const unchanged = target.kind === 'into' ? at === shown.length - 1 : target.after === (shown[at - 1] ?? null);
 		if (unchanged) return null;
 	}
 
@@ -120,6 +120,11 @@ export function planDrop(forest: ParentLinkForest, path: string, target: DropTar
 	const placed: Sibling[] = [...others];
 	placed.splice(to, 0, self);
 	return between(placed, to, from, target.parentPath, moves);
+}
+
+/** 絞り込んだパネルで見えている兄弟（動かす枝そのものは、いつも数える）。 */
+function visibleSiblings(siblings: readonly string[], path: string, scope: MoveScope): string[] {
+	return siblings.filter((sibling) => sibling === path || scope.visible.has(sibling));
 }
 
 /** path が rootPath の木の根か枝か。 */

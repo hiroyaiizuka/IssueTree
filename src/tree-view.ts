@@ -386,15 +386,16 @@ export class TreeView extends ItemView {
 				this.renderOrphan(state.reason, state.node, state.importable);
 				return;
 			case 'tree':
-				this.renderTree(state.tree, state.trail, state.view);
+				this.renderTree(state.tree, state.trail, state.view, state.focusedOnly);
 		}
 	}
 
-	private renderTree(tree: IssueTree, trail: IssueTreeNode[], view: FilteredTree): void {
+	private renderTree(tree: IssueTree, trail: IssueTreeNode[], view: FilteredTree, focusedOnly: boolean): void {
 		this.treePaths = new Set(visibleRows(tree.roots, new Set()));
 		this.drawnFocus = new Set([...this.treePaths].filter(this.isFocused));
 		const subtree = view.trail[view.trail.length - 1];
-		this.renderFilterBar(subtree ? subtree.children : tree.roots, subtree !== undefined);
+		const scope = subtree ? subtree.children : tree.roots;
+		this.renderFilterBar(scope, focusedOnly, subtree !== undefined);
 		const crumbs = this.contentEl.createDiv({ cls: 'issue-tree-breadcrumb' });
 		let last: HTMLElement;
 		if (subtree) {
@@ -417,9 +418,9 @@ export class TreeView extends ItemView {
 			}
 		}
 		last.addClass('is-current');
-		if (view.nodes.length === 0 && (this.filter.focusedOnly || subtree)) {
-			const empty = subtree?.children.length === 0;
-			this.contentEl.createDiv({ cls: 'issue-tree-message', text: empty || !this.filter.focusedOnly ? t.noBranchesBelow : t.noFocused });
+		// 枝が無い木（の根）では、「選んだ枝だけ」でも☆を押す行が無いので、★の案内でなく枝が無いことを出す。
+		if (view.nodes.length === 0 && (focusedOnly || subtree)) {
+			this.contentEl.createDiv({ cls: 'issue-tree-message', text: scope.length > 0 && focusedOnly ? t.noFocused : t.noBranchesBelow });
 		}
 		this.renderBranches(view.nodes, trail[trail.length - 1], true, branchNumbers(tree.roots), new Set(view.dimmed));
 	}
@@ -428,16 +429,16 @@ export class TreeView extends ItemView {
 	 * パネルの上の切り替え：「選んだ枝だけ」「この枝の下だけ」のトグルと、絞り込み中なら「全部」。★の数は scope（木の全体か部分木）で数える。
 	 * ボタンは押してもフォーカスを取らない（取ると ↑↓ などのキーがボタンに行く）。
 	 */
-	private renderFilterBar(scope: IssueTreeNode[], subtree: boolean): void {
+	private renderFilterBar(scope: IssueTreeNode[], focusedOnly: boolean, subtree: boolean): void {
 		const bar = this.contentEl.createDiv({ cls: 'issue-tree-filter-bar' });
 		const toggle = (filter: 'focused' | 'subtree', text: string, hint: string, on: boolean) => bar.createDiv({
 			cls: `issue-tree-filter${on ? ' is-active' : ''}`,
 			text,
 			attr: { 'role': 'button', 'aria-pressed': String(on), 'title': hint, 'data-filter': filter },
 		});
-		toggle('focused', t.filterFocused, t.filterFocusedHint, this.filter.focusedOnly);
+		toggle('focused', t.filterFocused, t.filterFocusedHint, focusedOnly);
 		toggle('subtree', t.filterSubtree, t.filterSubtreeHint, subtree);
-		if (this.filter.focusedOnly || subtree) {
+		if (focusedOnly || subtree) {
 			bar.createDiv({ cls: 'issue-tree-filter', text: t.filterAll, attr: { 'role': 'button', 'title': t.filterAllHint, 'data-filter': 'all' } });
 		}
 		this.focusCount = { el: bar.createSpan({ cls: 'issue-tree-focused-count' }), scope };
@@ -468,6 +469,7 @@ export class TreeView extends ItemView {
 		if (importable) this.renderImportHint(box);
 		// 親の無い枝は木に入っていないので、子を足す「＋」も★の受け皿も出さず、絞り込まない。
 		this.treePaths = new Set(visibleRows([node], new Set()));
+		this.drawnFocus = new Set([...this.treePaths].filter(this.isFocused));
 		this.renderBranches([node], node, false, branchNumbers([node]), new Set());
 	}
 
