@@ -63,20 +63,11 @@ export class BranchMover {
 
 	/** コマンドの一覧を開くと 4 つのコマンドが続けて聞くので、同じ一続きの処理の中では組んだ木を使い回す。 */
 	canMove(path: string, kind: MoveKind): boolean {
-		return planMove(this.checkingForest(), path, kind) !== null;
-	}
-
-	/** ドラッグ中、パネルが組み直しを待っている間に、落とせる所かを聞く。 */
-	canDrop(path: string, target: DropTarget): boolean {
-		return planDrop(this.checkingForest(), path, target) !== null;
-	}
-
-	private checkingForest(): ParentLinkForest {
 		if (!this.checking) {
 			this.checking = this.readForest().forest;
 			window.setTimeout(() => (this.checking = null));
 		}
-		return this.checking;
+		return planMove(this.checking, path, kind) !== null;
 	}
 
 	/** 1 枚でも書いたら true。動かせない位置（先頭で Alt+↑ など）なら何も書かずに false。 */

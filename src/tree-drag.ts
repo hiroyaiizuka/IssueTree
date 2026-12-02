@@ -1,13 +1,15 @@
 import type { DropTarget } from './core/branch-moves';
-import { dropAt, type DropSpot, type OutlineRow, rowZone } from './core/drop-target';
+import { dropAt, type DropSpot, rowZone, type RowZone } from './core/drop-target';
+import type { OutlineRow } from './core/outline';
 
 // パネルの枝を、行の左の取っ手でドラッグして動かす（docs/requirements.md の 4.1「ドラッグで動かす」）。
 // Pointer Events でパネルの中だけで完結させる（HTML5 のドラッグはエディタやファイル一覧へのドロップとぶつかる）。
 // ドラッグ中は木を描き直さず、印（線と囲み）とゴーストの位置だけを動かす。書くのは離したときに host.drop の 1 回だけ。
+// パネルはポップアウトの窓にもありうるので、document と window はパネルの要素のもの（doc・win）を使う。
 
 /** これだけ動かしたらドラッグを始める（取っ手のクリックと分ける）。 */
 const START_DISTANCE = 4;
-/** 折りたたんだ枝の上でこれだけ止まると開く（ミリ秒）。 */
+/** 折りたたんだ枝の真ん中にこれだけ止まると開く（ミリ秒）。 */
 const EXPAND_AFTER = 600;
 /** パネルの上端・下端からこの幅に入るとスクロールする。 */
 const EDGE = 32;
@@ -23,8 +25,6 @@ export interface DragHost {
 	/** 見えている行と根のパス。動かせる木を出していなければ null。 */
 	outline(): { rows: OutlineRow[]; rootPath: string } | null;
 	canDrop(path: string, target: DropTarget): boolean;
-	/** 子があって折りたたんである枝か。 */
-	isCollapsed(path: string): boolean;
 	expand(path: string): void;
 	drop(path: string, target: DropTarget): void;
 }
@@ -45,6 +45,9 @@ interface Session {
 	/** つかんだ枝の段と、1 段の幅（px）。 */
 	depth: number;
 	indent: number;
+	/** 見えている行。ドラッグ中に変わるのは、折りたたんだ枝を開いたときだけ。 */
+	rows: OutlineRow[];
+	rootPath: string;
 	marks: Marks | null;
 	target: DropTarget | null;
 	/** 開くのを待っている、折りたたんだ枝。 */
@@ -62,8 +65,16 @@ interface Marks {
 	ghost: HTMLElement;
 }
 
+/** 行の上の位置。 */
+interface Over {
+	path: string;
+	zone: RowZone;
+}
+
 export class BranchDrag {
 	private session: Session | null = null;
+	/** ドラッグの後の click を飲み込む仕掛けを外す。 */
+	private unswallow: (() => void) | null = null;
 
 	constructor(private readonly host: DragHost) {}
 
@@ -74,10 +85,10 @@ export class BranchDrag {
 		const row = outline?.rows.find((r) => r.path === path);
 		if (!outline || !row) return;
 		event.preventDefault();
-		grip.setPointerCapture(event.pointerId);
+		this.unswallow?.();
 		const listeners = new AbortController();
 		const at = { x: event.clientX, y: event.clientY };
-		this.session = {
+		const session: Session = {
 			path,
 			pointerId: event.pointerId,
 			grip,
@@ -86,6 +97,8 @@ export class BranchDrag {
 			started: false,
 			depth: row.depth,
 			indent: this.indentWidth(outline.rows),
+			rows: outline.rows,
+			rootPath: outline.rootPath,
 			marks: null,
 			target: null,
 			hovering: null,
@@ -93,13 +106,18 @@ export class BranchDrag {
 			frame: null,
 			listeners,
 		};
+		this.session = session;
+		// 窓の外へ出ても離したのが分かるよう取っ手で捕まえるが、受けるのは窓で受ける（捕まえが外れても続ける）。
+		grip.setPointerCapture(event.pointerId);
 		const { signal } = listeners;
-		grip.addEventListener('pointermove', (e) => this.onMove(e), { signal });
-		grip.addEventListener('pointerup', (e) => this.onUp(e), { signal });
-		grip.addEventListener('pointercancel', () => this.cancel(), { signal });
-		grip.addEventListener('lostpointercapture', () => this.cancel(), { signal });
+		const win = grip.win;
+		win.addEventListener('pointermove', (e) => this.onMove(session, e), { signal, capture: true });
+		win.addEventListener('pointerup', (e) => this.onUp(session, e), { signal, capture: true });
+		win.addEventListener('pointercancel', (e) => {
+			if (e.pointerId === session.pointerId) this.cancel();
+		}, { signal, capture: true });
 		// エディタやほかのビューより先に Esc を受ける。
-		window.addEventListener('keydown', (e) => {
+		win.addEventListener('keydown', (e) => {
 			if (e.key !== 'Escape') return;
 			e.preventDefault();
 			e.stopPropagation();
@@ -112,15 +130,21 @@ export class BranchDrag {
 		this.end(false);
 	}
 
+	/** パネルを閉じるとき。 */
+	dispose(): void {
+		this.cancel();
+		this.unswallow?.();
+	}
+
 	/** released はボタンを離したところか（離す前にやめたなら、離したときの click を待って飲み込む）。 */
 	private end(released: boolean): void {
 		const session = this.session;
 		if (!session) return;
 		this.session = null;
 		session.listeners.abort();
-		if (session.started) swallowClick(session.pointerId, released);
+		if (session.started) this.swallowClick(session, released);
 		if (session.expandTimer !== null) window.clearTimeout(session.expandTimer);
-		if (session.frame !== null) window.cancelAnimationFrame(session.frame);
+		if (session.frame !== null) session.grip.win.cancelAnimationFrame(session.frame);
 		if (session.grip.hasPointerCapture(session.pointerId)) session.grip.releasePointerCapture(session.pointerId);
 		if (session.marks) {
 			session.marks.line.remove();
@@ -129,12 +153,16 @@ export class BranchDrag {
 		}
 		this.host.rows.get(session.path)?.removeClass('issue-tree-drag-source');
 		this.host.scroller.removeClass('issue-tree-dragging', 'issue-tree-no-drop');
-		document.body.removeClass('issue-tree-dragging', 'issue-tree-no-drop');
+		session.grip.doc.body.removeClass('issue-tree-dragging', 'issue-tree-no-drop');
 	}
 
-	private onMove(event: PointerEvent): void {
-		const session = this.session;
-		if (!session || event.pointerId !== session.pointerId) return;
+	private onMove(session: Session, event: PointerEvent): void {
+		if (this.session !== session || event.pointerId !== session.pointerId) return;
+		// 離したのを見落とした（窓の外で離した）まま動いたら、何も書かずにやめる。
+		if ((event.buttons & 1) === 0) {
+			this.end(true);
+			return;
+		}
 		session.at = { x: event.clientX, y: event.clientY };
 		if (!session.started) {
 			if (Math.hypot(session.at.x - session.start.x, session.at.y - session.start.y) < START_DISTANCE) return;
@@ -143,9 +171,8 @@ export class BranchDrag {
 		this.update(session);
 	}
 
-	private onUp(event: PointerEvent): void {
-		const session = this.session;
-		if (!session || event.pointerId !== session.pointerId) return;
+	private onUp(session: Session, event: PointerEvent): void {
+		if (this.session !== session || event.pointerId !== session.pointerId) return;
 		session.at = { x: event.clientX, y: event.clientY };
 		if (session.started) this.update(session);
 		const target = session.started ? session.target : null;
@@ -160,84 +187,92 @@ export class BranchDrag {
 			return;
 		}
 		session.started = true;
+		const { doc, win } = session.grip;
 		const name = this.host.rows.get(session.path)?.querySelector<HTMLElement>('[data-name]')?.dataset.name ?? '';
 		session.marks = {
 			list,
 			line: list.createDiv({ cls: 'issue-tree-drop-line' }),
 			box: list.createDiv({ cls: 'issue-tree-drop-into' }),
-			ghost: document.body.createDiv({ cls: 'issue-tree-drag-ghost', text: name }),
+			ghost: doc.body.createDiv({ cls: 'issue-tree-drag-ghost', text: name }),
 		};
 		this.host.rows.get(session.path)?.addClass('issue-tree-drag-source');
 		this.host.scroller.addClass('issue-tree-dragging');
-		document.body.addClass('issue-tree-dragging');
+		doc.body.addClass('issue-tree-dragging');
 		const scroll = () => {
-			session.frame = window.requestAnimationFrame(scroll);
+			session.frame = win.requestAnimationFrame(scroll);
 			if (this.scrollNearEdge(session)) this.update(session);
 		};
-		session.frame = window.requestAnimationFrame(scroll);
+		session.frame = win.requestAnimationFrame(scroll);
 	}
 
-	/** ポインタの位置から落とす先を決め直し、印を動かす。 */
+	/** ポインタの位置から落とす先を決め直し、印を動かす。先に位置を読んでから書く（書いてから読むと、そのたびに組版が走る）。 */
 	private update(session: Session): void {
 		const { marks } = session;
 		if (!marks) return;
-		marks.ghost.setCssProps({ '--issue-tree-ghost-x': `${session.at.x}px`, '--issue-tree-ghost-y': `${session.at.y}px` });
-		const outline = this.host.outline();
-		const over = outline && this.rowAt(outline.rows, session.at);
-		this.waitToExpand(session, over?.path ?? null);
-		const found = outline && over
-			? dropAt(outline.rows, outline.rootPath, session.path, {
+		const over = this.rowAt(session.rows, session.at);
+		const found = over
+			? dropAt(session.rows, session.rootPath, session.path, {
 					over: over.path,
-					zone: rowZone(over.fraction),
+					zone: over.zone,
 					depth: session.depth + Math.round((session.at.x - session.start.x) / session.indent),
 				})
 			: null;
 		const spot = found && this.host.canDrop(session.path, found.target) ? found.spot : null;
 		session.target = spot && found ? found.target : null;
+		const position = this.positionOf(marks.list, spot, session.rows, session.indent);
+
+		marks.ghost.setCssProps({ '--issue-tree-ghost-x': `${session.at.x}px`, '--issue-tree-ghost-y': `${session.at.y}px` });
 		this.host.scroller.toggleClass('issue-tree-no-drop', spot === null);
-		document.body.toggleClass('issue-tree-no-drop', spot === null);
-		this.place(marks, spot, outline?.rows ?? [], session.indent);
+		session.grip.doc.body.toggleClass('issue-tree-no-drop', spot === null);
+		marks.line.toggle(spot?.kind === 'line' && position !== null);
+		marks.box.toggle(spot?.kind === 'into' && position !== null);
+		if (spot?.kind === 'line' && position) {
+			marks.line.setCssProps(position);
+			marks.line.dataset.depth = String(spot.depth);
+		} else if (spot?.kind === 'into' && position) {
+			marks.box.setCssProps(position);
+		}
+		this.waitToExpand(session, over);
 	}
 
-	/** ポインタが乗っている行と、行の中の高さ（0〜1）。パネルの外・先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
-	private rowAt(rows: readonly OutlineRow[], at: Pointer): { path: string; fraction: number } | null {
+	/** ポインタが乗っている行と、行の中の所。パネルの外・先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
+	private rowAt(rows: readonly OutlineRow[], at: Pointer): Over | null {
 		const bounds = this.host.scroller.getBoundingClientRect();
 		if (at.x < bounds.left || at.x > bounds.right || at.y < bounds.top || at.y > bounds.bottom) return null;
-		let found: { path: string; fraction: number } | null = null;
+		let found: Over | null = null;
 		for (const row of rows) {
 			const rect = this.selfOf(row.path)?.getBoundingClientRect();
 			if (!rect || rect.top > at.y) break;
-			found = { path: row.path, fraction: rect.height > 0 ? Math.min(1, (at.y - rect.top) / rect.height) : 1 };
+			found = { path: row.path, zone: rowZone(rect.height > 0 ? Math.min(1, (at.y - rect.top) / rect.height) : 1) };
 		}
 		return found;
 	}
 
-	private place(marks: Marks, spot: DropSpot | null, rows: readonly OutlineRow[], indent: number): void {
-		const origin = marks.list.getBoundingClientRect();
-		marks.line.toggle(spot?.kind === 'line');
-		marks.box.toggle(spot?.kind === 'into');
-		if (spot?.kind === 'into') {
+	/** 印を置く位置（list からの px。CSS の変数で渡す）。 */
+	private positionOf(list: HTMLElement, spot: DropSpot | null, rows: readonly OutlineRow[], indent: number): Record<string, string> | null {
+		if (!spot) return null;
+		const origin = list.getBoundingClientRect();
+		if (spot.kind === 'into') {
 			const rect = this.selfOf(spot.path)?.getBoundingClientRect();
-			if (!rect) return;
-			marks.box.setCssProps({
+			if (!rect) return null;
+			return {
 				'--issue-tree-drop-top': `${rect.top - origin.top}px`,
 				'--issue-tree-drop-left': `${rect.left - origin.left}px`,
 				'--issue-tree-drop-width': `${rect.width}px`,
 				'--issue-tree-drop-height': `${rect.height}px`,
-			});
-		} else if (spot?.kind === 'line') {
-			const first = rows[0] ? this.selfOf(rows[0].path)?.getBoundingClientRect() : undefined;
-			const below = spot.below === null ? undefined : this.selfOf(spot.below)?.getBoundingClientRect();
-			const top = below ? below.bottom : first?.top ?? origin.top;
-			const left = (first?.left ?? origin.left) - origin.left + spot.depth * indent;
-			marks.line.setCssProps({ '--issue-tree-drop-top': `${top - origin.top}px`, '--issue-tree-drop-left': `${left}px` });
-			marks.line.dataset.depth = String(spot.depth);
+			};
 		}
+		const first = rows[0] ? this.selfOf(rows[0].path)?.getBoundingClientRect() : undefined;
+		const below = spot.below === null ? undefined : this.selfOf(spot.below)?.getBoundingClientRect();
+		const top = below ? below.bottom : first?.top ?? origin.top;
+		const left = (first?.left ?? origin.left) - origin.left + spot.depth * indent;
+		return { '--issue-tree-drop-top': `${top - origin.top}px`, '--issue-tree-drop-left': `${left}px` };
 	}
 
-	/** 折りたたんだ枝の上で EXPAND_AFTER 止まったら開き、開いた行で落とす先を決め直す。 */
-	private waitToExpand(session: Session, over: string | null): void {
-		const path = over !== null && over !== session.path && this.host.isCollapsed(over) ? over : null;
+	/** 折りたたんだ枝の真ん中（その枝の子にする所）に EXPAND_AFTER 止まったら開き、開いた行で落とす先を決め直す。 */
+	private waitToExpand(session: Session, over: Over | null): void {
+		const row = over?.zone === 'into' && over.path !== session.path ? session.rows.find((r) => r.path === over.path) : undefined;
+		const path = row?.folded ? row.path : null;
 		if (path === session.hovering) return;
 		session.hovering = path;
 		if (session.expandTimer !== null) window.clearTimeout(session.expandTimer);
@@ -247,6 +282,7 @@ export class BranchDrag {
 					session.expandTimer = null;
 					if (this.session !== session) return;
 					this.host.expand(path);
+					session.rows = this.host.outline()?.rows ?? session.rows;
 					session.hovering = null;
 					this.update(session);
 				}, EXPAND_AFTER);
@@ -267,6 +303,39 @@ export class BranchDrag {
 		return scroller.scrollTop !== before;
 	}
 
+	/**
+	 * ドラッグを終えた後の click を、パネルが受けないようにする（行の上で離すと、その行のノートが開いてしまう）。
+	 * ボタンをまだ押している（Esc でやめた）なら、離したときの click を飲み込む。離すより先に次の押下が来たら（窓の外で離した）何もしない。
+	 */
+	private swallowClick(session: Session, released: boolean): void {
+		this.unswallow?.();
+		const win = session.grip.win;
+		const listeners = new AbortController();
+		const { signal } = listeners;
+		const off = () => {
+			listeners.abort();
+			if (this.unswallow === off) this.unswallow = null;
+		};
+		this.unswallow = off;
+		const arm = () => {
+			win.addEventListener('click', (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				off();
+			}, { signal, capture: true });
+			// click は離したのと同じ入力の処理の中で来る。来なければ、次のクリックは飲み込まない。
+			win.setTimeout(off);
+		};
+		if (released) {
+			arm();
+			return;
+		}
+		win.addEventListener('pointerdown', off, { signal, capture: true });
+		win.addEventListener('pointerup', (e) => {
+			if (e.pointerId === session.pointerId) arm();
+		}, { signal, capture: true });
+	}
+
 	private selfOf(path: string): HTMLElement | null {
 		return this.host.rows.get(path)?.querySelector<HTMLElement>(':scope > .issue-tree-branch-self') ?? null;
 	}
@@ -282,30 +351,4 @@ export class BranchDrag {
 		const step = parseFloat(getComputedStyle(this.host.scroller).getPropertyValue('--size-4-2'));
 		return Number.isFinite(step) && step > 0 ? step * 2 + 1 : 17;
 	}
-}
-
-/**
- * ドラッグを終えた後の click を、パネルが受けないようにする（行の上で離すと、その行のノートが開いてしまう）。
- * ボタンをまだ押している（Esc でやめた）なら、離したときの click を飲み込む。
- */
-function swallowClick(pointerId: number, released: boolean): void {
-	const swallow = (event: MouseEvent) => {
-		event.preventDefault();
-		event.stopPropagation();
-	};
-	const arm = () => {
-		window.addEventListener('click', swallow, { capture: true, once: true });
-		// click は離したのと同じ入力の処理の中で来る。来なければ、次のクリックは飲み込まない。
-		window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }));
-	};
-	if (released) {
-		arm();
-		return;
-	}
-	const up = (event: PointerEvent) => {
-		if (event.pointerId !== pointerId) return;
-		window.removeEventListener('pointerup', up, { capture: true });
-		arm();
-	};
-	window.addEventListener('pointerup', up, { capture: true });
 }

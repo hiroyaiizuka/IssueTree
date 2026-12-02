@@ -16,11 +16,10 @@ import {
 	type WorkspaceLeaf,
 } from 'obsidian';
 import { type DropTarget, type MoveKind, planDrop, planMove } from './core/branch-moves';
-import { outlineRows } from './core/drop-target';
 import { type HitKeys, readHitKeys, type Verdict } from './core/hit-keys';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import { isRecord, type LongformIndex } from './core/longform-index';
-import { ancestorsOf, nextRow, visibleRows } from './core/outline';
+import { ancestorsOf, nextRow, outlineRows, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
@@ -85,14 +84,15 @@ export class TreeView extends ItemView {
 	private revealing: string | null = null;
 	/** 描いている木の根のパス（親の無い枝を描いているときは null）。 */
 	private rootPath: string | null = null;
+	/** 今の行を描いた木。組み直しを待つ間（this.forest が null）も、ドラッグの印はこの木で決める（木が変われば描き直してやめる）。 */
+	private drawnForest: ParentLinkForest | null = null;
 	private readonly drag = new BranchDrag({
 		scroller: this.contentEl,
 		rows: this.rows,
 		outline: () => (this.movable && this.rootPath !== null
 			? { rows: outlineRows(this.shown, this.collapsed, this.rootPath), rootPath: this.rootPath }
 			: null),
-		canDrop: (path, target) => (this.forest ? planDrop(this.forest, path, target) !== null : this.mover.canDrop(path, target)),
-		isCollapsed: (path) => this.collapsed.has(path) && this.rows.get(path)?.hasClass('mod-collapsible') === true,
+		canDrop: (path, target) => this.drawnForest !== null && planDrop(this.drawnForest, path, target) !== null,
 		expand: (path) => this.setCollapsed(path, false),
 		drop: (path, target) => void this.dropBranch(path, target),
 	});
@@ -227,7 +227,7 @@ export class TreeView extends ItemView {
 
 	async onClose(): Promise<void> {
 		this.refreshSoon.cancel();
-		this.drag.cancel();
+		this.drag.dispose();
 	}
 
 	/** 添付のファイルは木のリンクの解け方を変えないので、組み直さない。フォルダは中のノートごと動くので組み直す。 */
@@ -248,6 +248,7 @@ export class TreeView extends ItemView {
 			({ forest: this.forest, signatures: this.signatures } = this.mover.readForest());
 			this.indexes = readLongformIndexes(this.app);
 		}
+		this.drawnForest = this.forest;
 		const state = this.stateFor(this.forest);
 		// 同じ中身なら描き直さない（スクロールの位置を保つ）。
 		const key = JSON.stringify(state);
