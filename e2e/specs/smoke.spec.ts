@@ -14,6 +14,7 @@ const COMMAND_IDS = [
   "indent-branch",
   "outdent-branch",
   "toggle-focus",
+  "start-testing",
 ].map((id) => `${PLUGIN_ID}:${id}`)
 
 test("loads the plugin outside restricted mode", async ({ obsidian }) => {
