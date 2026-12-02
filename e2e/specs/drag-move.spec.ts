@@ -403,6 +403,23 @@ test("holding a drag near the bottom of the panel scrolls it", async ({ obsidian
   expect(await scrollTop()).toBe(0)
   await page.mouse.move(from.x, view.y + view.height - 6, { steps: 8 })
   await expect.poll(scrollTop).toBeGreaterThan(100)
+
+  // Scrolled by the wheel with the pointer held still, the mark follows the row now under the pointer.
+  const pointer = { x: from.x, y: view.y + view.height / 2 }
+  await page.mouse.move(pointer.x, pointer.y, { steps: 8 })
+  const markOnRowUnderPointer = () => page.evaluate(([x, y]) => {
+    const row = document.elementFromPoint(x, y)?.closest(".issue-tree-branch-self")?.getBoundingClientRect()
+    const shown = Array.from(document.querySelectorAll<HTMLElement>(".issue-tree-drop-line, .issue-tree-drop-into")).find((el) => el.offsetParent !== null)
+    const mark = shown?.getBoundingClientRect()
+    if (!row || !mark || !shown) return false
+    if (shown.classList.contains("issue-tree-drop-into")) return Math.abs(mark.top - row.top) < 4
+    const middle = mark.top + mark.height / 2
+    return Math.abs(middle - row.top) < 4 || Math.abs(middle - row.bottom) < 4
+  }, [pointer.x, pointer.y] as const)
+  await expect.poll(markOnRowUnderPointer).toBe(true)
+  await page.mouse.wheel(0, -160)
+  await expect.poll(scrollTop).toBeLessThan(await panel(page).evaluate((root) => root.scrollHeight - root.clientHeight - 100))
+  await expect.poll(markOnRowUnderPointer).toBe(true)
   await page.keyboard.press("Escape")
   await page.mouse.up()
   await expectOnlyWritten(page, vaultDir, before, [])

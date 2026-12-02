@@ -210,6 +210,8 @@ export class BranchDrag {
 			ghost: doc.body.createDiv({ cls: 'issue-tree-drag-ghost', text: name }),
 		};
 		this.host.rows.get(session.path)?.addClass('issue-tree-drag-source');
+		// 端のスクロールでも、ホイールやキーでスクロールしても、ポインタの下に来た行で落とす先を決め直す。
+		this.host.scroller.addEventListener('scroll', () => this.update(session), { signal: session.listeners.signal });
 		this.host.scroller.addClass('issue-tree-dragging');
 		doc.body.addClass('issue-tree-dragging');
 	}
@@ -318,7 +320,7 @@ export class BranchDrag {
 				}, EXPAND_AFTER);
 	}
 
-	/** ポインタがパネルの上端・下端の近くにある間だけ、フレームごとにスクロールして落とす先を決め直す。 */
+	/** ポインタがパネルの上端・下端の近くにある間だけ、フレームごとにスクロールする。 */
 	private keepScrolling(session: Session): void {
 		if (session.frame !== null) return;
 		session.frame = session.grip.win.requestAnimationFrame(() => {
@@ -329,11 +331,8 @@ export class BranchDrag {
 			const atEnd = step < 0 ? scroller.scrollTop <= 0 : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
 			// 帯を出たか、端に着いたら止まる（次にポインタが動いたら、また確かめる）。
 			if (step === 0 || atEnd) return;
-			const before = scroller.scrollTop;
-			// テーマが滑らかなスクロールにしていても、1 フレームずつその場で動かす。
+			// テーマが滑らかなスクロールにしていても、1 フレームずつその場で動かす。動けば scroll で決め直し、次のフレームを頼む。
 			scroller.scrollBy({ top: step, behavior: 'instant' });
-			// 動いたら落とす先を決め直す（その中で次のフレームを頼む）。動かなければ止まる。
-			if (scroller.scrollTop !== before) this.update(session);
 		});
 	}
 
