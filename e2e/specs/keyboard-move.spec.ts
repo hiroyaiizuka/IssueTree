@@ -315,6 +315,27 @@ test("undo stops without writing when the moved note was changed from outside af
   expect(read(vaultDir, "問い - いつ出すか")).toBe(changed)
 })
 
+test("an outside change back to the old order right after a move shows in the panel once the remembered write expires", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  const original = read(vaultDir, "問い - いつ出すか")
+
+  await chooseInPanel(page, "問い - いつ出すか")
+  await page.keyboard.press("Alt+ArrowDown")
+  await expect.poll(() => read(vaultDir, "問い - いつ出すか")).toBe(original.replace("order: 10", "order: 30"))
+  await expect.poll(async () => (await branches(page)).slice(1, 3)).toEqual([[1, "問い - 誰に届けるか"], [1, "問い - いつ出すか"]])
+
+  // Put the old value back from outside at once: the panel may hold the value it wrote for a few seconds, but not longer.
+  await page.evaluate(async (p) => {
+    const file = window.app.vault.getFileByPath(p)
+    if (!file) throw new Error(`no file at ${p}`)
+    await window.app.fileManager.processFrontMatter(file, (frontmatter) => {
+      frontmatter.order = 10
+    })
+  }, note("問い - いつ出すか"))
+  await expect.poll(async () => (await branches(page)).slice(1, 3), { timeout: 15_000 }).toEqual([[1, "問い - いつ出すか"], [1, "問い - 誰に届けるか"]])
+  expect(read(vaultDir, "問い - いつ出すか")).toBe(original)
+})
+
 test("collapsing hides the children, arrow keys skip them, opening a note inside expands it, and no note is written", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
   const before = snapshotNotes(vaultDir)
