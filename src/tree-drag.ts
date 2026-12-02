@@ -50,7 +50,7 @@ interface Session {
 	indent: number;
 	/** 右から左に書く言語（段が左へ深くなる）。 */
 	rtl: boolean;
-	/** 見えている行。ドラッグ中に変わるのは、折りたたんだ枝を開いたときだけ。 */
+	/** 見えている行。決め直すたびに読み直す（ドラッグ中に畳む・開く・キーで動かすと変わる）。 */
 	rows: OutlineRow[];
 	rootPath: string;
 	marks: Marks | null;
@@ -216,9 +216,11 @@ export class BranchDrag {
 		// ホイールなどでスクロールしても、ポインタの下に来た行で落とす先を決め直す（端のスクロールは再開しない。ホイールと引っ張り合わない）。
 		const { scroller } = this.host;
 		scroller.addEventListener('scroll', () => {
-			if (scroller.scrollTop !== session.scrolledTo) this.retarget(session);
+			const ownScroll = scroller.scrollTop === session.scrolledTo;
+			session.scrolledTo = null;
+			if (!ownScroll) this.retarget(session);
 		}, { signal: session.listeners.signal });
-		this.host.scroller.addClass('issue-tree-dragging');
+		scroller.addClass('issue-tree-dragging');
 		doc.body.addClass('issue-tree-dragging');
 	}
 
@@ -228,7 +230,9 @@ export class BranchDrag {
 	 */
 	private retarget(session: Session): boolean {
 		const { marks } = session;
-		if (!marks) return false;
+		const outline = this.host.outline();
+		if (!marks || !outline) return false;
+		session.rows = outline.rows;
 		const bounds = this.host.scroller.getBoundingClientRect();
 		const scrolls = edgeStep(bounds, session.at) !== 0;
 		const over = inside(bounds, session.at) ? this.rowAt(session.rows, session.at) : null;
@@ -323,9 +327,8 @@ export class BranchDrag {
 					session.expandTimer = null;
 					if (this.session !== session) return;
 					this.host.expand(path);
-					session.rows = this.host.outline()?.rows ?? session.rows;
 					session.hovering = null;
-					this.retarget(session);
+					if (this.retarget(session)) this.keepScrolling(session);
 				}, EXPAND_AFTER);
 	}
 
