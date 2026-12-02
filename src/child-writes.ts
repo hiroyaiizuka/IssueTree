@@ -29,6 +29,10 @@ export class RecentChildWrites {
 		};
 	}
 
+	debug(app: App): string {
+		return JSON.stringify([...this.writes].map(([p, w]) => [p, w.place, [...w.stale], w.returned, cachedPlace(app, p, vaultNoteIndex(app))]));
+	}
+
 	/** Vault の木に、このセッションで書いたばかりの居場所を重ねたもの。 */
 	readForest(app: App): ReturnType<typeof readForest> {
 		this.forgetSettled(app);
