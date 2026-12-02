@@ -45,6 +45,8 @@ interface Session {
 	/** つかんだ枝の段と、1 段の幅（px）。 */
 	depth: number;
 	indent: number;
+	/** 右から左に書く言語（段が左へ深くなる）。 */
+	rtl: boolean;
 	/** 見えている行。ドラッグ中に変わるのは、折りたたんだ枝を開いたときだけ。 */
 	rows: OutlineRow[];
 	rootPath: string;
@@ -96,7 +98,8 @@ export class BranchDrag {
 			at,
 			started: false,
 			depth: row.depth,
-			indent: this.indentWidth(outline.rows),
+			indent: 0,
+			rtl: grip.win.getComputedStyle(this.host.scroller).direction === 'rtl',
 			rows: outline.rows,
 			rootPath: outline.rootPath,
 			marks: null,
@@ -106,6 +109,7 @@ export class BranchDrag {
 			frame: null,
 			listeners,
 		};
+		session.indent = this.indentWidth(outline.rows, session.rtl);
 		this.session = session;
 		// 窓の外へ出ても離したのが分かるよう取っ手で捕まえるが、受けるのは窓で受ける（捕まえが外れても続ける）。
 		grip.setPointerCapture(event.pointerId);
@@ -116,11 +120,15 @@ export class BranchDrag {
 		win.addEventListener('pointercancel', (e) => {
 			if (e.pointerId === session.pointerId) this.cancel();
 		}, { signal, capture: true });
-		// エディタやほかのビューより先に Esc を受ける。
+		// 次の押下が来たら、前の押下を離したのを見落としている（窓の外で離した）。何も書かずにやめる。
+		win.addEventListener('pointerdown', () => this.cancel(), { signal, capture: true });
+		// ドラッグ中は、エディタやほかのビューより先に Esc を受ける。始める前の Esc はふだんどおり通す。
 		win.addEventListener('keydown', (e) => {
 			if (e.key !== 'Escape') return;
-			e.preventDefault();
-			e.stopPropagation();
+			if (session.started) {
+				e.preventDefault();
+				e.stopPropagation();
+			}
 			this.cancel();
 		}, { signal, capture: true });
 	}
@@ -204,24 +212,27 @@ export class BranchDrag {
 	private update(session: Session): void {
 		const { marks } = session;
 		if (!marks) return;
+		const edge = this.edgeStep(session);
 		const over = this.rowAt(session.rows, session.at);
 		const found = over
 			? dropAt(session.rows, session.rootPath, session.path, {
 					over: over.path,
 					zone: over.zone,
 					// 1 段分（インデントの幅）ずらすごとに段を変える。少しのぶれでは変えない。
-					depth: session.depth + Math.trunc((session.at.x - session.start.x) / session.indent),
+					depth: session.depth + Math.trunc((session.at.x - session.start.x) * (session.rtl ? -1 : 1) / session.indent),
 				})
 			: null;
-		const spot = found && this.host.canDrop(session.path, found.target) ? found.spot : null;
-		session.target = spot && found ? found.target : null;
-		const position = this.positionOf(marks.list, spot, session.rows, session.indent);
+		const droppable = found && this.host.canDrop(session.path, found.target) ? found : null;
+		const position = droppable && this.positionOf(marks.list, droppable.spot, session);
+		// 印を置けない所には落とさない（見えない所へ書かない）。
+		const spot = position ? droppable?.spot ?? null : null;
+		session.target = spot ? droppable?.target ?? null : null;
 
 		marks.ghost.setCssProps({ '--issue-tree-ghost-x': `${session.at.x}px`, '--issue-tree-ghost-y': `${session.at.y}px` });
 		this.host.scroller.toggleClass('issue-tree-no-drop', spot === null);
 		session.grip.doc.body.toggleClass('issue-tree-no-drop', spot === null);
-		marks.line.toggle(spot?.kind === 'line' && position !== null);
-		marks.box.toggle(spot?.kind === 'into' && position !== null);
+		marks.line.toggle(spot?.kind === 'line');
+		marks.box.toggle(spot?.kind === 'into');
 		if (spot?.kind === 'line' && position) {
 			marks.line.setCssProps(position);
 			marks.line.dataset.depth = String(spot.depth);
@@ -229,7 +240,7 @@ export class BranchDrag {
 			marks.box.setCssProps(position);
 		}
 		this.waitToExpand(session, over?.zone === 'into' && spot?.kind === 'into' && spot.path === over.path ? over.path : null);
-		this.keepScrolling(session);
+		this.keepScrolling(session, edge);
 	}
 
 	/** ポインタが乗っている行と、行の中の所。パネルの外・先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
@@ -257,25 +268,30 @@ export class BranchDrag {
 		return { path: found.path, zone: rowZone(rect.height > 0 ? Math.min(1, (at.y - rect.top) / rect.height) : 1) };
 	}
 
-	/** 印を置く位置（list からの px。CSS の変数で渡す）。 */
-	private positionOf(list: HTMLElement, spot: DropSpot | null, rows: readonly OutlineRow[], indent: number): Record<string, string> | null {
-		if (!spot) return null;
+	/** 印を置く位置（list の上端と、行の書き始めの側からの px。CSS の変数で渡す）。行が見つからなければ null。 */
+	private positionOf(list: HTMLElement, spot: DropSpot, session: Session): Record<string, string> | null {
 		const origin = list.getBoundingClientRect();
+		const inset = (rect: DOMRect) => (session.rtl ? origin.right - rect.right : rect.left - origin.left);
 		if (spot.kind === 'into') {
 			const rect = this.selfOf(spot.path)?.getBoundingClientRect();
 			if (!rect) return null;
 			return {
 				'--issue-tree-drop-top': `${rect.top - origin.top}px`,
-				'--issue-tree-drop-left': `${rect.left - origin.left}px`,
+				'--issue-tree-drop-start': `${inset(rect)}px`,
 				'--issue-tree-drop-width': `${rect.width}px`,
 				'--issue-tree-drop-height': `${rect.height}px`,
 			};
 		}
-		const first = rows[0] ? this.selfOf(rows[0].path)?.getBoundingClientRect() : undefined;
-		const below = spot.below === null ? undefined : this.selfOf(spot.below)?.getBoundingClientRect();
-		const top = below ? below.bottom : first?.top ?? origin.top;
-		const left = (first?.left ?? origin.left) - origin.left + spot.depth * indent;
-		return { '--issue-tree-drop-top': `${top - origin.top}px`, '--issue-tree-drop-left': `${left}px` };
+		const firstRow = session.rows[0];
+		const first = firstRow && this.selfOf(firstRow.path)?.getBoundingClientRect();
+		if (!first) return null;
+		const below = spot.below === null ? first : this.selfOf(spot.below)?.getBoundingClientRect();
+		if (!below) return null;
+		const top = spot.below === null ? first.top : below.bottom;
+		return {
+			'--issue-tree-drop-top': `${top - origin.top}px`,
+			'--issue-tree-drop-start': `${inset(first) + spot.depth * session.indent}px`,
+		};
 	}
 
 	/** 折りたたんだ枝の真ん中に囲みを出したまま EXPAND_AFTER 止まったら開き、開いた行で落とす先を決め直す。boxed は囲んでいる行。 */
@@ -298,8 +314,8 @@ export class BranchDrag {
 	}
 
 	/** ポインタがパネルの上端・下端の近くにある間だけ、フレームごとにスクロールして落とす先を決め直す。 */
-	private keepScrolling(session: Session): void {
-		if (session.frame !== null || this.edgeStep(session) === 0) return;
+	private keepScrolling(session: Session, edge: number): void {
+		if (session.frame !== null || edge === 0) return;
 		session.frame = session.grip.win.requestAnimationFrame(() => {
 			session.frame = null;
 			if (this.session !== session) return;
@@ -315,7 +331,8 @@ export class BranchDrag {
 	private edgeStep(session: Session): number {
 		const bounds = this.host.scroller.getBoundingClientRect();
 		const { x, y } = session.at;
-		if (x < bounds.left || x > bounds.right) return 0;
+		// パネルの中の、上端・下端の近くだけ（パネルの外では回さない）。
+		if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return 0;
 		if (y < bounds.top + EDGE) return -MAX_SCROLL * Math.min(1, (bounds.top + EDGE - y) / EDGE);
 		if (y > bounds.bottom - EDGE) return MAX_SCROLL * Math.min(1, (y - (bounds.bottom - EDGE)) / EDGE);
 		return 0;
@@ -358,13 +375,14 @@ export class BranchDrag {
 		return this.host.rows.get(path)?.querySelector<HTMLElement>(':scope > .issue-tree-branch-self') ?? null;
 	}
 
-	/** 1 段の幅：子の行と親の行の左端の差。子の見えている行が無ければ、パネルの CSS と同じ式で求める。 */
-	private indentWidth(rows: readonly OutlineRow[]): number {
+	/** 1 段の幅：子の行と親の行の書き始めの差。子の見えている行が無ければ、パネルの CSS と同じ式で求める。 */
+	private indentWidth(rows: readonly OutlineRow[], rtl: boolean): number {
 		for (const row of rows) {
 			if (row.depth === 0) continue;
 			const own = this.selfOf(row.path)?.getBoundingClientRect();
 			const parent = this.selfOf(row.parentPath)?.getBoundingClientRect();
-			if (own && parent && own.left > parent.left) return own.left - parent.left;
+			const width = own && parent ? (rtl ? parent.right - own.right : own.left - parent.left) : 0;
+			if (width > 0) return width;
 		}
 		const step = parseFloat(this.host.scroller.win.getComputedStyle(this.host.scroller).getPropertyValue('--size-4-2'));
 		return Number.isFinite(step) && step > 0 ? step * 2 + 1 : 17;

@@ -84,7 +84,7 @@ export class TreeView extends ItemView {
 	private revealing: string | null = null;
 	/** 描いている木の根のパス（親の無い枝を描いているときは null）。 */
 	private rootPath: string | null = null;
-	/** 今の行を描いた木。組み直しを待つ間（this.forest が null）も、コマンドとドラッグの印はこの木で決める（木が変われば描き直す）。 */
+	/** 今の行を描いた木。ドラッグの印は描いた行と同じこの木で決める（組み直しを待つ間も。木が変われば描き直してやめる）。 */
 	private drawnForest: ParentLinkForest | null = null;
 	private readonly drag = new BranchDrag({
 		scroller: this.contentEl,
@@ -165,8 +165,8 @@ export class TreeView extends ItemView {
 	canMoveSelected(kind: MoveKind): boolean {
 		const path = this.selectedBranch();
 		if (path === null) return false;
-		// 外の変更で組み直しを待っている間も、選んでいる行を描いた木で決め、コマンドを落とさない（組み直しは refresh に任せる）。
-		return this.drawnForest ? planMove(this.drawnForest, path, kind) !== null : this.mover.canMove(path, kind);
+		// 外の変更で組み直しを待っている間も、コマンドを落とさない（組み直しは refresh に任せ、this.forest は変えない）。
+		return this.forest ? planMove(this.forest, path, kind) !== null : this.mover.canMove(path, kind);
 	}
 
 	async onOpen(): Promise<void> {

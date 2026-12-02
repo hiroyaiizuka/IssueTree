@@ -259,7 +259,6 @@
 	color: var(--text-faint);
 	cursor: grab;
 	opacity: 0;
-	touch-action: none;
 	user-select: none;
 }
 
@@ -294,8 +293,7 @@
 	position: absolute;
 	z-index: 1;
 	top: var(--issue-tree-drop-top);
-	right: 0;
-	left: var(--issue-tree-drop-left);
+	inset-inline: var(--issue-tree-drop-start) 0;
 	height: 2px;
 	margin-top: -1px;
 	border-radius: 1px;
@@ -306,7 +304,7 @@
 .issue-tree-view .issue-tree-drop-line::before {
 	position: absolute;
 	top: -3px;
-	left: -4px;
+	inset-inline-start: -4px;
 	width: 8px;
 	height: 8px;
 	box-sizing: border-box;
@@ -320,7 +318,7 @@
 	position: absolute;
 	z-index: 1;
 	top: var(--issue-tree-drop-top);
-	left: var(--issue-tree-drop-left);
+	inset-inline-start: var(--issue-tree-drop-start);
 	width: var(--issue-tree-drop-width);
 	height: var(--issue-tree-drop-height);
 	box-sizing: border-box;
