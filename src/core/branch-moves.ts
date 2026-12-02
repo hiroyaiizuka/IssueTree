@@ -1,7 +1,8 @@
 import { appendOrder, type ChildPlace, insertOrder, type Sibling } from './child-order';
 import type { ParentLinkForest } from './parent-links';
 
-// キーボードで枝を動かす規則（docs/requirements.md の 4.1「キーボードで動かす」）。
+// キーボードとドラッグで枝を動かす規則（docs/requirements.md の 4.1「キーボードで動かす」「ドラッグで動かす」）。
+// どちらも落とす先（DropTarget）を決めて planDrop に渡すので、同じ位置へ動かせば同じことを書く。
 // どこへ動かし、どのノートに何を書くかを決めるだけで、書くのは呼び出し側。
 
 /** Alt+↑・Alt+↓・Tab・Shift+Tab。 */
@@ -25,6 +26,14 @@ export interface MovePlan {
 }
 
 /**
+ * 落とす先。into はその枝の子の末尾（Tab と同じ「末尾に入れる」規則）、between は parentPath の子の after の次
+ * （after が null なら先頭。Alt+↑↓・Shift+Tab と同じ「間に入れる」規則）。after は動かす枝を除いた兄弟から選ぶ。
+ */
+export type DropTarget
+	= | { kind: 'into'; parentPath: string }
+		| { kind: 'between'; parentPath: string; after: string | null };
+
+/**
  * path の枝を kind のとおり動かすときに書くこと。動かせない（根・木の外・先頭で Alt+↑・末尾で Alt+↓・
  * 先頭の兄弟で Tab・根の直下で Shift+Tab）ときは null（何も書かない）。子孫は親を指すだけなので書かない。
  */
@@ -33,38 +42,69 @@ export function planMove(forest: ParentLinkForest, path: string, kind: MoveKind)
 	if (place?.kind !== 'branch') return null;
 	const { trail, tree } = place;
 	const parentPath = trail[trail.length - 2]?.path ?? tree.rootPath;
-	const siblings: Sibling[] = [...forest.children(parentPath)];
+	const siblings = forest.children(parentPath);
 	const index = siblings.findIndex((sibling) => sibling.path === path);
-	const self = siblings[index];
-	if (!self) return null;
-	const from = { parentPath, order: self.order };
+	if (index === -1) return null;
 
 	switch (kind) {
 		case 'up':
+			if (index === 0) return null;
+			return planDrop(forest, path, { kind: 'between', parentPath, after: siblings[index - 2]?.path ?? null });
 		case 'down': {
-			const to = kind === 'up' ? index - 1 : index + 1;
-			if (to < 0 || to >= siblings.length) return null;
-			const placed = siblings.filter((sibling) => sibling.path !== path);
-			placed.splice(to, 0, self);
-			return between(placed, to, from, parentPath, false);
+			const next = siblings[index + 1];
+			return next ? planDrop(forest, path, { kind: 'between', parentPath, after: next.path }) : null;
 		}
 		case 'indent': {
-			const target = siblings[index - 1];
-			// 1 つ上の兄弟は自分の子孫になりえないが、輪を作らないよう、相手の根までの道に自分がいないことを確かめる。
-			if (!target || isWithin(forest, target.path, path)) return null;
-			const order = appendOrder(forest.children(target.path).map((child) => child.order));
-			return { moved: path, renumbered: false, writes: [{ path, from, place: { parentPath: target.path, order }, writesParent: true }] };
+			const above = siblings[index - 1];
+			return above ? planDrop(forest, path, { kind: 'into', parentPath: above.path }) : null;
 		}
 		case 'outdent': {
 			if (trail.length < 2) return null;
 			const grandparentPath = trail[trail.length - 3]?.path ?? tree.rootPath;
-			const placed: Sibling[] = [...forest.children(grandparentPath)];
-			const to = placed.findIndex((sibling) => sibling.path === parentPath) + 1;
-			if (to === 0) return null;
-			placed.splice(to, 0, self);
-			return between(placed, to, from, grandparentPath, true);
+			return planDrop(forest, path, { kind: 'between', parentPath: grandparentPath, after: parentPath });
 		}
 	}
+}
+
+/**
+ * path の枝を target に落とすときに書くこと。落とせない（根・木の外・別の木・自分か自分の子孫の中・after が兄弟に無い）
+ * ときと、今と同じ位置のときは null（何も書かない）。今の親に into で落とすと、兄弟の末尾へ「間に入れる」規則で動かす。
+ */
+export function planDrop(forest: ParentLinkForest, path: string, target: DropTarget): MovePlan | null {
+	const place = forest.place(path);
+	if (place?.kind !== 'branch') return null;
+	const { trail, tree } = place;
+	const parentPath = trail[trail.length - 2]?.path ?? tree.rootPath;
+	const siblings: Sibling[] = [...forest.children(parentPath)];
+	const index = siblings.findIndex((sibling) => sibling.path === path);
+	const self = siblings[index];
+	if (!self) return null;
+	// 輪を作らない：新しい親が自分か自分の子孫なら落とさない。
+	if (!inTree(forest, target.parentPath, tree.rootPath) || isWithin(forest, target.parentPath, path)) return null;
+	const from = { parentPath, order: self.order };
+	const others = forest.children(target.parentPath).filter((sibling) => sibling.path !== path);
+	const moves = target.parentPath !== parentPath;
+
+	if (target.kind === 'into' && moves) {
+		const order = appendOrder(others.map((child) => child.order));
+		return { moved: path, renumbered: false, writes: [{ path, from, place: { parentPath: target.parentPath, order }, writesParent: true }] };
+	}
+	let to = others.length;
+	if (target.kind === 'between') {
+		to = target.after === null ? 0 : others.findIndex((sibling) => sibling.path === target.after) + 1;
+		if (to === 0 && target.after !== null) return null;
+	}
+	if (!moves && to === index) return null;
+	const placed: Sibling[] = [...others];
+	placed.splice(to, 0, self);
+	return between(placed, to, from, target.parentPath, moves);
+}
+
+/** path が rootPath の木の根か枝か。 */
+function inTree(forest: ParentLinkForest, path: string, rootPath: string): boolean {
+	const place = forest.place(path);
+	if (place?.kind === 'root') return place.tree.rootPath === rootPath;
+	return place?.kind === 'branch' && place.tree.rootPath === rootPath;
 }
 
 /** path が ancestor 自身か、その子孫か。 */
