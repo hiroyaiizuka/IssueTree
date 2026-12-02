@@ -259,6 +259,7 @@
 	color: var(--text-faint);
 	cursor: grab;
 	opacity: 0;
+	touch-action: none;
 	user-select: none;
 }
 

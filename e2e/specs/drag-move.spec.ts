@@ -370,6 +370,10 @@ test("holding a drag near the bottom of the panel scrolls it", async ({ obsidian
   const from = await grab(page, "枝A 集める")
   const view = await panel(page).boundingBox()
   if (!view) throw new Error("no panel")
+  // Beside the panel (over the note), at the same height, the panel does not scroll.
+  await page.mouse.move(view.x - 120, view.y + view.height - 6, { steps: 8 })
+  await page.waitForTimeout(500)
+  expect(await scrollTop()).toBe(0)
   await page.mouse.move(from.x, view.y + view.height - 6, { steps: 8 })
   await expect.poll(scrollTop).toBeGreaterThan(100)
   await page.keyboard.press("Escape")
