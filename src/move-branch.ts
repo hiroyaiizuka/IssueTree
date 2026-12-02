@@ -83,7 +83,6 @@ export class BranchMover {
 	private async runMove(path: string, kind: MoveKind): Promise<boolean> {
 		const { forest } = this.readForest();
 		const plan = planMove(forest, path, kind);
-		console.log('[ITDIAG] plan', JSON.stringify(plan), JSON.stringify(forest.children('週末の勉強会/枝A 集める.md').map((c) => [c.path, c.order])), this.writes.debug(this.app));
 		if (!plan) return false;
 		// 振り直しを途中で止めて木が崩れないよう、書く前にみな今も木の枝かを確かめる。
 		for (const write of plan.writes) {

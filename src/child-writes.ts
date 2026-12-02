@@ -22,15 +22,11 @@ export class RecentChildWrites {
 	/** 返す関数は、書けなかったときに覚える前へ戻す。 */
 	record(path: string, place: ChildPlace, before: string): () => void {
 		const previous = this.writes.get(path);
-		this.writes.set(path, recordWrite(previous, place, before));
+		this.writes.set(path, recordWrite(previous, place, before, Date.now()));
 		return () => {
 			if (previous) this.writes.set(path, previous);
 			else this.writes.delete(path);
 		};
-	}
-
-	debug(app: App): string {
-		return JSON.stringify([...this.writes].map(([p, w]) => [p, w.place, [...w.stale], w.returned, cachedPlace(app, p, vaultNoteIndex(app))]));
 	}
 
 	/** Vault の木に、このセッションで書いたばかりの居場所を重ねたもの。 */
@@ -50,7 +46,7 @@ export class RecentChildWrites {
 	 */
 	settle(app: App, path: string): void {
 		const write = this.writes.get(path);
-		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)), true)) this.writes.delete(path);
+		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)), true, Date.now())) this.writes.delete(path);
 	}
 
 	private forgetSettled(app: App): void {
@@ -58,18 +54,17 @@ export class RecentChildWrites {
 		const index = vaultNoteIndex(app);
 		for (const [path, write] of this.writes) {
 			// 消された・改名されたノートは、もう兄弟ではない。
-			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index), false)) this.writes.delete(path);
+			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index), false, Date.now())) this.writes.delete(path);
 		}
 	}
 }
 
-/** cache が見せている、そのノートの解いた親と `order`。ノートが無ければ空、cache がまだ読んでいなければ NOT_READ。 */
+/** cache が見せている、そのノートの解いた親と `order`。ノートが無ければ空、frontmatter を見せていなければ NOT_READ。 */
 function cachedPlace(app: App, path: string, index: NoteIndex): string {
 	const file = app.vault.getFileByPath(path);
 	if (!file) return cachedPlaceKey(null, null);
-	// getFileCache は、書いた後に読み直すまで null を返す。frontmatter を消したノートは、読み直した後に親も order も持たない。
 	const cache = app.metadataCache.getFileCache(file);
-	if (!cache) return NOT_READ;
+	if (!cache?.frontmatter) return NOT_READ;
 	const parent = readParentLink(app, file, cache, index);
-	return cachedPlaceKey(parent.kind === 'link' ? parent.resolvedPath : null, numericOrder(cache.frontmatter?.order));
+	return cachedPlaceKey(parent.kind === 'link' ? parent.resolvedPath : null, numericOrder(cache.frontmatter.order));
 }

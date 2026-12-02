@@ -3,8 +3,14 @@ import type { ChildPlace } from './child-order';
 // このセッションで書いたばかりの居場所を、いつまで metadata cache より優先するか（docs/architecture.md の「書き戻しの約束」）。
 // cache が見せる居場所は cachedPlaceKey の文字列で比べる。
 
-/** cache がそのノートをまだ読んでいない（作ったばかり・書いた直後に読み直している）。 */
+/**
+ * cache がそのノートの frontmatter を見せていない。作ったばかりのノートと、書いた直後に読み直している間（実機では、
+ * 書いている途中の空のファイルを読んだらしい frontmatter の無い値と changed も一瞬来る）。
+ */
 export const NOT_READ = 'not-read';
+
+/** frontmatter を見せない状態がこれより長く続いたら、利用者が frontmatter を消したとみなして忘れる（ミリ秒）。 */
+export const NOT_READ_GRACE = 5_000;
 
 /** cache の居場所の鍵。parentPath は解いた親（親が無い・解けなければ null）。 */
 export function cachedPlaceKey(parentPath: string | null, order: number | null): string {
@@ -17,21 +23,23 @@ export interface RecentWrite {
 	stale: ReadonlySet<string>;
 	/** 前に書いた居場所へ戻した（A→B→A）。cache が同じ値を見せても、B を読む前かもしれない。 */
 	returned: boolean;
+	/** 覚えた時刻（ミリ秒）。 */
+	at: number;
 }
 
 /** 書いた居場所を覚える。previous は同じノートに前に書いて、まだ忘れていないもの。before は書く直前の cache の居場所。 */
-export function recordWrite(previous: RecentWrite | undefined, place: ChildPlace, before: string): RecentWrite {
+export function recordWrite(previous: RecentWrite | undefined, place: ChildPlace, before: string, now: number): RecentWrite {
 	const stale = new Set(previous ? [...previous.stale, placeKeyOf(previous.place)] : [before]);
 	const returned = stale.delete(placeKeyOf(place));
-	return { place, stale, returned };
+	return { place, stale, returned, at: now };
 }
 
 /**
  * もう覚えておかなくてよいか：cache が書いた居場所に追いついたか、古い居場所のどれでもない値を見せた（ほかの誰かが書いた）。
- * cache がまだ読んでいない間は待つ。onChanged はそのノートの metadata cache の changed で見たとき（A→B→A のときはそれまで待つ）。
+ * cache が frontmatter を見せていない間は、NOT_READ_GRACE まで待つ。onChanged はそのノートの metadata cache の changed で見たとき（A→B→A のときはそれまで待つ）。
  */
-export function isSettled(write: RecentWrite, cached: string, onChanged: boolean): boolean {
-	if (cached === NOT_READ) return false;
+export function isSettled(write: RecentWrite, cached: string, onChanged: boolean, now: number): boolean {
+	if (cached === NOT_READ) return now - write.at > NOT_READ_GRACE;
 	if (cached === placeKeyOf(write.place)) return onChanged || !write.returned;
 	return !write.stale.has(cached);
 }

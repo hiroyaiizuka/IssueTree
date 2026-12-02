@@ -427,7 +427,6 @@ export class TreeView extends ItemView {
 	/** Alt+↑↓・Tab・Shift+Tab とコマンド。動かした枝は選んだまま、新しい位置で見せる。 */
 	async moveSelected(kind: MoveKind): Promise<void> {
 		const path = this.selectedBranch();
-		console.log('[ITDIAG] key', kind, path, this.selected, this.movable, this.rows.size);
 		if (path === null || !(await this.mover.move(path, kind))) return;
 		this.showMoved(path);
 	}

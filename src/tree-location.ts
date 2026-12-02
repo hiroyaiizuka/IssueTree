@@ -55,8 +55,8 @@ export function readForest(
 		if (signature !== null) signatures.set(file.path, signature);
 		const frontmatter = cache?.frontmatter;
 		const written = recent.get(file.path);
-		// cache がまだ読んでいない（作ったばかり・書いた直後）ノートも入れる。読み直して木のノートでなくなったものは入れない。
-		if (written && (!cache || isIssueTreeNote(frontmatter))) {
+		// cache が frontmatter を見せていない（作ったばかり・書いた直後）ノートも入れる。読み直して木のノートでなくなったものは入れない。
+		if (written && (!frontmatter || isIssueTreeNote(frontmatter))) {
 			const parent = readParentLink(app, file, cache, vault);
 			return [{
 				path: file.path,
