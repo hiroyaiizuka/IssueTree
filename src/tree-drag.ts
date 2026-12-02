@@ -47,6 +47,8 @@ interface Session {
 	indent: number;
 	/** 右から左に書く言語（段が左へ深くなる）。 */
 	rtl: boolean;
+	/** 今のポインタの位置で、1 フレームにスクロールする量。 */
+	edge: number;
 	/** 見えている行。ドラッグ中に変わるのは、折りたたんだ枝を開いたときだけ。 */
 	rows: OutlineRow[];
 	rootPath: string;
@@ -100,6 +102,7 @@ export class BranchDrag {
 			depth: row.depth,
 			indent: 0,
 			rtl: false,
+			edge: 0,
 			rows: outline.rows,
 			rootPath: outline.rootPath,
 			marks: null,
@@ -120,7 +123,9 @@ export class BranchDrag {
 			if (e.pointerId === session.pointerId) this.cancel();
 		}, { signal, capture: true });
 		// 次の押下が来たら、前の押下を離したのを見落としている（窓の外で離した）。何も書かずにやめ、その押下のクリックは通す。
-		win.addEventListener('pointerdown', () => this.end('none'), { signal, capture: true });
+		win.addEventListener('pointerdown', (e) => {
+			if (e.pointerId === session.pointerId) this.end('none');
+		}, { signal, capture: true });
 		// ドラッグ中は、エディタやほかのビューより先に Esc を受ける。始める前の Esc はふだんどおり通す。
 		win.addEventListener('keydown', (e) => {
 			if (e.key !== 'Escape') return;
@@ -218,8 +223,9 @@ export class BranchDrag {
 		const { marks } = session;
 		if (!marks) return;
 		const bounds = this.host.scroller.getBoundingClientRect();
-		const edge = edgeStep(bounds, session.at);
-		const over = inside(bounds, session.at) ? this.rowAt(session.rows, session.at) : null;
+		const within = inside(bounds, session.at);
+		session.edge = within ? edgeStep(bounds, session.at) : 0;
+		const over = within ? this.rowAt(session.rows, session.at) : null;
 		const found = over
 			? dropAt(session.rows, session.rootPath, session.path, {
 					over: over.path,
@@ -232,22 +238,21 @@ export class BranchDrag {
 		const position = droppable && this.positionOf(marks.list, droppable.spot, session);
 		// 印を置けない所には落とさない（見えない所へ書かない）。
 		const placed = droppable && position ? { ...droppable, position } : null;
-		const spot = placed?.spot ?? null;
 		session.target = placed?.target ?? null;
 
 		marks.ghost.setCssProps({ '--issue-tree-ghost-x': `${session.at.x}px`, '--issue-tree-ghost-y': `${session.at.y}px` });
-		this.host.scroller.toggleClass('issue-tree-no-drop', spot === null);
-		session.grip.doc.body.toggleClass('issue-tree-no-drop', spot === null);
-		marks.line.toggle(spot?.kind === 'line');
-		marks.box.toggle(spot?.kind === 'into');
+		this.host.scroller.toggleClass('issue-tree-no-drop', placed === null);
+		session.grip.doc.body.toggleClass('issue-tree-no-drop', placed === null);
+		marks.line.toggle(placed?.spot.kind === 'line');
+		marks.box.toggle(placed?.spot.kind === 'into');
 		if (placed?.spot.kind === 'line') {
 			marks.line.setCssProps(placed.position);
 			marks.line.dataset.depth = String(placed.spot.depth);
 		} else if (placed?.spot.kind === 'into') {
 			marks.box.setCssProps(placed.position);
 		}
-		this.waitToExpand(session, over?.zone === 'into' && spot?.kind === 'into' && spot.path === over.path ? over.path : null);
-		this.keepScrolling(session, edge);
+		this.waitToExpand(session, placed?.spot.kind === 'into' && over?.zone === 'into' && placed.spot.path === over.path ? over.path : null);
+		this.keepScrolling(session);
 	}
 
 	/** ポインタが乗っている行と、行の中の所。先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
@@ -313,20 +318,22 @@ export class BranchDrag {
 					if (this.session !== session) return;
 					this.host.expand(path);
 					session.rows = this.host.outline()?.rows ?? session.rows;
+					// 開いて初めて子の行が見えたなら、段の幅を測り直す。
+					session.indent = this.indentWidth(session.rows, session.rtl);
 					session.hovering = null;
 					this.update(session);
 				}, EXPAND_AFTER);
 	}
 
 	/** ポインタがパネルの上端・下端の近くにある間だけ、フレームごとにスクロールして落とす先を決め直す。 */
-	private keepScrolling(session: Session, edge: number): void {
-		if (session.frame !== null || edge === 0) return;
+	private keepScrolling(session: Session): void {
+		if (session.frame !== null || session.edge === 0) return;
 		session.frame = session.grip.win.requestAnimationFrame(() => {
 			session.frame = null;
 			if (this.session !== session) return;
 			const { scroller } = this.host;
 			const before = scroller.scrollTop;
-			scroller.scrollTop = before + edgeStep(scroller.getBoundingClientRect(), session.at);
+			scroller.scrollTop = before + session.edge;
 			// 端まで来て動かなければ止まる（次にポインタが動いたら、また確かめる）。
 			if (scroller.scrollTop !== before) this.update(session);
 		});
@@ -388,13 +395,11 @@ function inside(bounds: DOMRect, at: Pointer): boolean {
 }
 
 /**
- * 1 フレームでスクロールする量。パネルの上端・下端から内側 EDGE の帯で速くなり、帯を越えて外へ EDGE までは最も速い。
- * それより外や、パネルの横の外では 0（ほかのペインの上で止まっていても、パネルを流さない）。
+ * パネルの中のポインタで、1 フレームにスクロールする量。上端・下端から内側 EDGE の帯で、端に近いほど速い。
+ * パネルの外では呼ばない（外では落とせないので流さない。ほかのペインの上でパネルが流れない）。
  */
 function edgeStep(bounds: DOMRect, at: Pointer): number {
-	const { x, y } = at;
-	if (x < bounds.left || x > bounds.right || y < bounds.top - EDGE || y > bounds.bottom + EDGE) return 0;
-	if (y < bounds.top + EDGE) return -MAX_SCROLL * Math.min(1, (bounds.top + EDGE - y) / EDGE);
-	if (y > bounds.bottom - EDGE) return MAX_SCROLL * Math.min(1, (y - (bounds.bottom - EDGE)) / EDGE);
+	if (at.y < bounds.top + EDGE) return -MAX_SCROLL * Math.min(1, (bounds.top + EDGE - at.y) / EDGE);
+	if (at.y > bounds.bottom - EDGE) return MAX_SCROLL * Math.min(1, (at.y - (bounds.bottom - EDGE)) / EDGE);
 	return 0;
 }
