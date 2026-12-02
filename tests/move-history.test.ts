@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyPlacementKeys, MoveHistory, type MoveRecord, placementKeys, reversals, samePlacementKeys } from '../src/core/move-history';
 
 const record = (moved: string): MoveRecord => ({
+	kind: 'move',
 	moved,
 	changes: [{
 		path: moved,
@@ -12,7 +13,7 @@ const record = (moved: string): MoveRecord => ({
 
 describe('MoveHistory', () => {
 	it('undoes the latest move first and redoes what was undone', () => {
-		const history = new MoveHistory();
+		const history = new MoveHistory<MoveRecord>();
 		const first = record('1.md');
 		const second = record('2.md');
 		history.push(first);
@@ -27,7 +28,7 @@ describe('MoveHistory', () => {
 	});
 
 	it('forgets what was undone once a new move is made', () => {
-		const history = new MoveHistory();
+		const history = new MoveHistory<MoveRecord>();
 		history.push(record('1.md'));
 		history.undid(record('other.md'));
 		expect(history.nextRedo()).toBeNull();
@@ -38,7 +39,7 @@ describe('MoveHistory', () => {
 	});
 
 	it('keeps at most the latest 20 moves', () => {
-		const history = new MoveHistory();
+		const history = new MoveHistory<MoveRecord>();
 		for (let i = 0; i < 25; i++) history.push(record(`${i}.md`));
 		const undone: string[] = [];
 		for (let next = history.nextUndo(); next; next = history.nextUndo()) {
@@ -51,7 +52,7 @@ describe('MoveHistory', () => {
 	});
 
 	it('drops every move on clear', () => {
-		const history = new MoveHistory();
+		const history = new MoveHistory<MoveRecord>();
 		history.push(record('1.md'));
 		history.push(record('2.md'));
 		history.undid(history.nextUndo()!);
