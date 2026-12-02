@@ -1,16 +1,21 @@
 import { type App, Notice } from 'obsidian';
-import { type DropTarget, type MovePlan, type MoveKind, planDrop, planMove, type PlacementWrite } from './core/branch-moves';
+import { type DropTarget, type MovePlan, type MoveKind, type MoveScope, planDrop, planMove, type PlacementWrite } from './core/branch-moves';
 import { type ChildPlace, numericOrder } from './core/child-order';
 import { cachedPlaceKey } from './core/recent-writes';
+import { applyFocus, type FocusRecord, focusReversal, toggledFocus } from './core/focus';
 import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
 import {
 	applyPlacementKeys,
 	MoveHistory,
+	type MoveRecord,
 	type NoteChange,
+	type PanelRecord,
 	type PlacementKeys,
 	placementKeys,
+	recordSubject,
 	reversals,
 	samePlacementKeys,
+	sameValue,
 } from './core/move-history';
 import { type NoteIndex, noteName, shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
@@ -40,12 +45,31 @@ export function moveBranchCheck(app: App, mover: BranchMover, kind: MoveKind): (
 }
 
 /**
- * キーボードとドラッグで枝を動かし、パネルの取り消し・やり直しを受ける。書くのは動かした枝と、振り直しが要るときの兄弟の
- * `parent`・`order` だけ（processFrontMatter。ほかのキーと本文には触らない）。続けて押しても、前の書き込みが
+ * コマンド toggle-focus の checkCallback。パネルが前にあればパネルで選んでいる枝を、そうでなければ開いているノートの★を
+ * 付け外しする。木の枝（根を除く）のときだけ出す。
+ */
+export function toggleFocusCheck(app: App, mover: BranchMover): (checking: boolean) => boolean {
+	return (checking) => {
+		const view = app.workspace.getActiveViewOfType(TreeView);
+		if (view) {
+			if (view.selectedBranch() === null) return false;
+			if (!checking) void view.toggleSelectedFocus();
+			return true;
+		}
+		const file = app.workspace.getActiveFile();
+		if (!file || !isBranchNote(app.metadataCache.getFileCache(file)?.frontmatter) || !mover.inTree(file.path)) return false;
+		if (!checking) void mover.toggleFocus(file.path);
+		return true;
+	};
+}
+
+/**
+ * キーボードとドラッグで枝を動かし、★を付け外しし、パネルの取り消し・やり直しを受ける。書くのは動かした枝と、振り直しが要るときの兄弟の
+ * `parent`・`order`、★ならその枝の `focus` だけ（processFrontMatter。ほかのキーと本文には触らない）。続けて押しても、前の書き込みが
  * 終わってから、書いたばかりの値を重ねた木で次を決める（RecentChildWrites）ので、`order` が重ならない。
  */
 export class BranchMover {
-	private readonly history = new MoveHistory();
+	private readonly history = new MoveHistory<PanelRecord>();
 	private queue: Promise<unknown> = Promise.resolve();
 	private checking: ParentLinkForest | null = null;
 
@@ -61,18 +85,35 @@ export class BranchMover {
 		return this.writes.readForest(this.app);
 	}
 
-	/** コマンドの一覧を開くと 4 つのコマンドが続けて聞くので、同じ一続きの処理の中では組んだ木を使い回す。 */
-	canMove(path: string, kind: MoveKind): boolean {
+	/** コマンドの一覧を開くと 5 つのコマンドが続けて聞くので、同じ一続きの処理の中では組んだ木を使い回す。 */
+	private checkingForest(): ParentLinkForest {
 		if (!this.checking) {
 			this.checking = this.readForest().forest;
 			window.setTimeout(() => (this.checking = null));
 		}
-		return planMove(this.checking, path, kind) !== null;
+		return this.checking;
 	}
 
-	/** 1 枚でも書いたら true。動かせない位置（先頭で Alt+↑ など）なら何も書かずに false。 */
-	move(path: string, kind: MoveKind): Promise<boolean> {
-		return this.enqueue(() => this.runPlan((forest) => planMove(forest, path, kind)));
+	canMove(path: string, kind: MoveKind): boolean {
+		return planMove(this.checkingForest(), path, kind) !== null;
+	}
+
+	/** 木の枝（根でなく、親をたどって根に着く）か。★を付け外しできるのはこれだけ。 */
+	inTree(path: string): boolean {
+		return this.checkingForest().place(path)?.kind === 'branch';
+	}
+
+	/**
+	 * 1 枚でも書いたら true。動かせない位置（先頭で Alt+↑ など）なら何も書かずに false。scopeFor は絞り込んだパネルの範囲を、
+	 * 書く直前の木で決める（続けて押したときも、前の移動の後の木で見えている兄弟を数える）。
+	 */
+	move(path: string, kind: MoveKind, scopeFor?: (forest: ParentLinkForest) => MoveScope | undefined): Promise<boolean> {
+		return this.enqueue(() => this.runPlan((forest) => planMove(forest, path, kind, scopeFor?.(forest))));
+	}
+
+	/** その枝の★を付け外しする。書いたら true。木の枝でない（根・木の外）ときは何も書かずに false。 */
+	toggleFocus(path: string): Promise<boolean> {
+		return this.enqueue(() => this.runToggleFocus(path));
 	}
 
 	/** ドラッグで落とした枝を、キーボードと同じ規則で書く。落とせない所（自分の子孫の中・今と同じ位置）なら何も書かずに false。 */
@@ -81,8 +122,8 @@ export class BranchMover {
 	}
 
 	/**
-	 * 取り消した（やり直した）移動で動いた枝のパス。取り消せなければ null。shown は、その枝が今パネルに出ている木にあるか
-	 * （前の移動を書き終えてから確かめる。見えない木のノートは書き換えない）。
+	 * 取り消した（やり直した）手の枝（動かした枝か、★を付け外しした枝）のパス。取り消せなければ null。shown は、その枝が今パネルに
+	 * 出ている木にあるか（前の書き込みを終えてから確かめる。見えない木のノートは書き換えない）。
 	 */
 	undo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<string | null> {
 		return this.enqueue(() => this.runUndo(direction, shown));
@@ -122,8 +163,32 @@ export class BranchMover {
 			changes.push(change);
 		}
 		// 途中で止まっても、書けた分は取り消せるように覚え、パネルに見せる。
-		if (changes.length > 0) this.history.push({ moved: plan.moved, changes });
+		if (changes.length > 0) this.history.push({ kind: 'move', moved: plan.moved, changes });
 		return changes.length > 0;
+	}
+
+	private async runToggleFocus(path: string): Promise<boolean> {
+		const file = this.app.vault.getFileByPath(path);
+		// 根と木の外のノートには書かない（processFrontMatter は何も変えなくてもファイルを書き直すので、先に確かめる）。
+		if (!file || this.readForest().forest.place(path)?.kind !== 'branch') return false;
+		let record = null as FocusRecord | null;
+		try {
+			await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+				if (!isBranchNote(frontmatter)) return;
+				const before: unknown = frontmatter.focus;
+				const after = toggledFocus(before);
+				applyFocus(frontmatter, after);
+				record = { kind: 'focus', path, before, after };
+			});
+		} catch (error) {
+			console.error(`IssueTree: could not write focus of ${path}`, error);
+		}
+		if (!record) {
+			new Notice(t.focusFailed(noteName(path)));
+			return false;
+		}
+		this.history.push(record);
+		return true;
 	}
 
 	private async runUndo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<string | null> {
@@ -132,10 +197,45 @@ export class BranchMover {
 			new Notice(direction === 'undo' ? t.nothingToUndo : t.nothingToRedo);
 			return null;
 		}
-		if (!shown(record.moved)) {
-			new Notice(t.undoInOtherTree(noteName(record.moved)));
+		const subject = recordSubject(record);
+		if (!shown(subject)) {
+			new Notice(t.undoInOtherTree(noteName(subject)));
 			return null;
 		}
+		const done = record.kind === 'move' ? await this.undoMove(record, direction) : await this.undoFocus(record, direction);
+		if (!done) return null;
+		if (direction === 'undo') this.history.undid(record);
+		else this.history.redid(record);
+		const name = noteName(subject);
+		if (record.kind === 'move') new Notice(direction === 'undo' ? t.undidMove(name) : t.redidMove(name));
+		else new Notice(direction === 'undo' ? t.undidFocus(name) : t.redidFocus(name));
+		return subject;
+	}
+
+	/** ★の付け外しを書き戻す。今の `focus` が付け外しの後（やり直しなら前）と違えば、外から書き換わったので書かない。 */
+	private async undoFocus(record: FocusRecord, direction: 'undo' | 'redo'): Promise<boolean> {
+		const { expected, write } = focusReversal(record, direction);
+		const file = this.app.vault.getFileByPath(record.path);
+		const current = file && await readDiskFrontmatter(this.app, file);
+		if (!file || !current || !isBranchNote(current) || !sameValue(current.focus, expected)) {
+			this.stop(t.focusUndoChanged(noteName(record.path)));
+			return false;
+		}
+		let written = false;
+		try {
+			await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+				if (!isBranchNote(frontmatter) || !sameValue(frontmatter.focus, expected)) return;
+				applyFocus(frontmatter, write);
+				written = true;
+			});
+		} catch (error) {
+			console.error(`IssueTree: could not write focus of ${record.path}`, error);
+		}
+		if (!written) this.stop(t.focusUndoFailed(noteName(record.path)));
+		return written;
+	}
+
+	private async undoMove(record: MoveRecord, direction: 'undo' | 'redo'): Promise<boolean> {
 		const steps = reversals(record, direction);
 		const index = vaultNoteIndex(this.app);
 		// 1 枚でも外から書き換わっていたら、どれも書かない（半分だけ戻すと木が崩れる）。
@@ -155,17 +255,14 @@ export class BranchMover {
 			);
 			if (!change) return this.stop(t.undoFailed(noteName(step.path)));
 		}
-		if (direction === 'undo') this.history.undid(record);
-		else this.history.redid(record);
-		new Notice(direction === 'undo' ? t.undidMove(noteName(record.moved)) : t.redidMove(noteName(record.moved)));
-		return record.moved;
+		return true;
 	}
 
 	/** 取り消しの手順をたどれなくなったので、覚えた手をみな捨てて知らせる。 */
-	private stop(message: string): null {
+	private stop(message: string): false {
 		this.history.clear();
 		new Notice(message);
-		return null;
+		return false;
 	}
 
 	/** ファイルの中身から読んだ `parent` と `order`。木の枝でなくなっていれば null。 */

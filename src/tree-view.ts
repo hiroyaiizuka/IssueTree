@@ -3,6 +3,7 @@ import {
 	debounce,
 	ItemView,
 	Keymap,
+	Menu,
 	type Modifier,
 	moment,
 	Notice,
@@ -15,12 +16,14 @@ import {
 	type ViewStateResult,
 	type WorkspaceLeaf,
 } from 'obsidian';
-import { type DropTarget, type MoveKind, planDrop, planMove } from './core/branch-moves';
+import { type DropTarget, type MoveKind, type MoveScope, planDrop, planMove } from './core/branch-moves';
+import { isFocusedValue } from './core/focus';
 import { type HitKeys, readHitKeys, type Verdict } from './core/hit-keys';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import { isRecord, type LongformIndex } from './core/longform-index';
 import { ancestorsOf, nextRow, outlineRows, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
+import { branchNumbers, countFocused, type FilteredTree, filterTree, NO_FILTER, pathsIn, type TreeFilter } from './core/tree-filter';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
 import { BranchDrag } from './tree-drag';
@@ -33,8 +36,8 @@ type PanelState
 	= | { kind: 'no-file' }
 		/** importable は Longform の索引そのものか、その scenes に載っているとき。 */
 		| { kind: 'no-tree'; importable: boolean }
-		/** 根のノートを開いていれば trail は空。 */
-		| { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[] }
+		/** 根のノートを開いていれば trail は空。view は絞り込んで出す枝。 */
+		| { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[]; view: FilteredTree }
 		/** 親の無い枝。importable は Longform の索引の scenes に載っているとき。 */
 		| { kind: 'orphan'; reason: OrphanReason; node: IssueTreeNode; importable: boolean };
 
@@ -82,8 +85,14 @@ export class TreeView extends ItemView {
 	private movable = false;
 	/** 次に描いたときに見えるよう祖先を広げ、選ぶ枝。 */
 	private revealing: string | null = null;
-	/** 描いている木の根のパス（親の無い枝を描いているときは null）。 */
+	/** 描いている枝の根のパス：木の根か「この枝の下だけ」の根（親の無い枝を描いているときは null）。 */
 	private rootPath: string | null = null;
+	/** 絞り込み（「選んだ枝だけ」「この枝の下だけ」）。ビューの状態（getState）で持ち、ファイルには書かない。 */
+	private filter: TreeFilter = NO_FILTER;
+	/** 描いている木の枝のパス（絞り込みで隠れた枝も含む）。取り消しはこの中の手だけ。 */
+	private treePaths = new Set<string>();
+	/** 見出しの★の数と、数える範囲（木の全体か部分木。★で絞る前）。★が外から変わったら数え直す。 */
+	private focusCount: { el: HTMLElement; scope: IssueTreeNode[] } | null = null;
 	/** 今の行を描いた木。ドラッグの印は描いた行と同じこの木で決める（組み直しを待つ間も。木が変われば描き直してやめる）。 */
 	private drawnForest: ParentLinkForest | null = null;
 	private readonly drag = new BranchDrag({
@@ -120,12 +129,19 @@ export class TreeView extends ItemView {
 		for (const [modifiers, key, run] of keys) {
 			this.scope.register(modifiers, key, (event) => {
 				// パネルのボタン（取り込む・親を付ける）に移ったフォーカスでは、Enter と Tab をふだんどおりに効かせる。
-				if (event.target instanceof Element && event.target.closest('button, input, textarea, select')) return true;
+				if (onControl(event)) return true;
 				// 枝を出していない（メッセージだけの）ときは、矢印などでふだんどおりスクロールできるようにする。取り消しは木によらない。
 				if (this.shown.length === 0 && key.toLowerCase() !== 'z') return true;
 				return run() === false;
 			});
 		}
+		// Space で選んだ枝の★を付け外しする。キーの名前の扱いが版で揺れないよう、どのキーでも受けて event.key で見分ける。
+		// 木の枝を選んでいないときは、ふだんどおり（スクロール）にする。
+		this.scope.register([], null, (event) => {
+			if (event.key !== ' ' || onControl(event) || this.selectedBranch() === null) return true;
+			void this.toggleSelectedFocus();
+			return false;
+		});
 	}
 
 	getViewType(): string {
@@ -141,12 +157,23 @@ export class TreeView extends ItemView {
 	}
 
 	getState(): Record<string, unknown> {
-		// 消えたノートの折りたたみは保存しない。
-		const collapsed = [...this.collapsed].filter((path) => this.app.vault.getFileByPath(path) !== null);
-		return { ...super.getState(), collapsed };
+		// 消えたノートの折りたたみと部分木の根は保存しない。
+		const exists = (path: string) => this.app.vault.getFileByPath(path) !== null;
+		const collapsed = [...this.collapsed].filter(exists);
+		const { focusedOnly, subtreeRoot } = this.filter;
+		return { ...super.getState(), collapsed, showFocusedOnly: focusedOnly, subtreeRoot: subtreeRoot !== null && exists(subtreeRoot) ? subtreeRoot : null };
 	}
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		if (isRecord(state)) {
+			const focusedOnly = typeof state.showFocusedOnly === 'boolean' ? state.showFocusedOnly : this.filter.focusedOnly;
+			const subtreeRoot = typeof state.subtreeRoot === 'string' || state.subtreeRoot === null ? state.subtreeRoot : this.filter.subtreeRoot;
+			if (focusedOnly !== this.filter.focusedOnly || subtreeRoot !== this.filter.subtreeRoot) {
+				this.drag.cancel();
+				this.filter = { focusedOnly, subtreeRoot };
+				this.refreshSoon();
+			}
+		}
 		if (isRecord(state) && Array.isArray(state.collapsed)) {
 			const restored = new Set(state.collapsed.filter((path): path is string => typeof path === 'string'));
 			// 行の並びが変わるなら、ドラッグは何も書かずにやめる（同じ状態をもう一度受けただけなら続ける）。
@@ -158,8 +185,8 @@ export class TreeView extends ItemView {
 		await super.setState(state, result);
 	}
 
-	/** 動かす枝：パネルで選んでいて、今も行が見えている（折りたたまれた中にない）枝。 */
-	private selectedBranch(): string | null {
+	/** 動かす枝：パネルで選んでいて、今も行が見えている（折りたたまれた中にない・絞り込みで隠れていない）木の枝。 */
+	selectedBranch(): string | null {
 		const path = this.selected;
 		return this.movable && path !== null && visibleRows(this.shown, this.collapsed).includes(path) ? path : null;
 	}
@@ -169,7 +196,37 @@ export class TreeView extends ItemView {
 		const path = this.selectedBranch();
 		if (path === null) return false;
 		// 外の変更で組み直しを待っている間も、コマンドを落とさない（組み直しは refresh に任せ、this.forest は変えない）。
-		return this.forest ? planMove(this.forest, path, kind) !== null : this.mover.canMove(path, kind);
+		if (!this.forest) return this.mover.canMove(path, kind);
+		return planMove(this.forest, path, kind, this.moveScope(this.forest, path)) !== null;
+	}
+
+	/**
+	 * 絞り込んでいるときに動かす範囲：forest で絞り込み直した、見えている枝と出している枝の根。絞り込んでいなければ undefined
+	 * （木の全体の兄弟で動かす）。
+	 */
+	private moveScope(forest: ParentLinkForest, path: string): MoveScope | undefined {
+		if (!this.filter.focusedOnly && this.filter.subtreeRoot === null) return undefined;
+		const place = forest.place(path);
+		if (place?.kind !== 'branch') return undefined;
+		const view = filterTree(place.tree, this.filter, this.isFocused);
+		return { rootPath: view.rootPath, visible: new Set(pathsIn(view.nodes)) };
+	}
+
+	/** metadata cache で★（`focus: true`）の枝か。 */
+	private readonly isFocused = (path: string): boolean => isFocusedValue(this.app.metadataCache.getCache(path)?.frontmatter?.focus);
+
+	/** Space とコマンド：選んでいる枝の★を付け外しする。 */
+	async toggleSelectedFocus(): Promise<void> {
+		const path = this.selectedBranch();
+		if (path !== null) await this.mover.toggleFocus(path);
+	}
+
+	/** 絞り込みを変えて描き直す。ファイルには書かない（レイアウトの保存だけ）。 */
+	private setFilter(change: Partial<TreeFilter>): void {
+		this.filter = { ...this.filter, ...change };
+		this.drag.cancel();
+		this.app.workspace.requestSaveLayout();
+		this.refresh();
 	}
 
 	async onOpen(): Promise<void> {
@@ -186,6 +243,7 @@ export class TreeView extends ItemView {
 		this.registerDomEvent(this.contentEl, 'auxclick', (event) => {
 			if (event.button === 1) this.onClick(event, 'tab');
 		});
+		this.registerDomEvent(this.contentEl, 'contextmenu', (event) => this.onContextMenu(event));
 
 		// file-open は埋め込みのノートでも来るので、開いているノートは workspace に聞く。
 		this.registerEvent(workspace.on('file-open', (file) => {
@@ -197,8 +255,11 @@ export class TreeView extends ItemView {
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
 			if (treeSignature(cache) !== (this.signatures.get(file.path) ?? null)) this.rebuild();
+			// 「選んだ枝だけ」では★が変わると残す枝が変わる（同じなら描き直さない）。
+			else if (this.filter.focusedOnly && this.treePaths.has(file.path)) this.refresh();
 			// 当たりのキーだけが変わったときは、木を組み直さずにその 1 枚の行だけ描き直す。
 			this.hitRows.get(file.path)?.(today());
+			if (this.treePaths.has(file.path)) this.showFocusCount();
 		}));
 		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
 		this.registerEvent(vault.on('rename', (file, oldPath) => {
@@ -270,8 +331,14 @@ export class TreeView extends ItemView {
 		const place = forest.place(this.file.path);
 		if (!place) return { kind: 'no-tree', importable: longformIndexFor(this.indexes, this.file.path) !== null };
 		switch (place.kind) {
-			case 'root': return { kind: 'tree', tree: place.tree, trail: [] };
-			case 'branch': return { kind: 'tree', tree: place.tree, trail: place.trail };
+			case 'root':
+			case 'branch':
+				return {
+					kind: 'tree',
+					tree: place.tree,
+					trail: place.kind === 'branch' ? place.trail : [],
+					view: filterTree(place.tree, this.filter, this.isFocused),
+				};
 			case 'orphan': return {
 				kind: 'orphan',
 				reason: place.reason,
@@ -289,8 +356,11 @@ export class TreeView extends ItemView {
 		this.hitRows.clear();
 		this.rows.clear();
 		this.shown = [];
+		this.treePaths = new Set();
+		this.focusCount = null;
 		this.movable = state.kind === 'tree';
-		this.rootPath = state.kind === 'tree' ? state.tree.rootPath : null;
+		this.rootPath = state.kind === 'tree' ? state.view.rootPath : null;
+		root.toggleClass('is-filtered', state.kind === 'tree' && (this.filter.focusedOnly || state.view.trail.length > 0));
 		switch (state.kind) {
 			case 'no-file':
 				root.createDiv({ cls: 'issue-tree-message', text: t.noFile });
@@ -303,21 +373,76 @@ export class TreeView extends ItemView {
 				this.renderOrphan(state.reason, state.node, state.importable);
 				return;
 			case 'tree':
-				this.renderTree(state.tree, state.trail);
+				this.renderTree(state.tree, state.trail, state.view);
 		}
 	}
 
-	private renderTree(tree: IssueTree, trail: IssueTreeNode[]): void {
+	private renderTree(tree: IssueTree, trail: IssueTreeNode[], view: FilteredTree): void {
+		this.treePaths = new Set(pathsIn(tree.roots));
+		const subtree = view.trail[view.trail.length - 1];
+		this.renderFilterBar(subtree ? subtree.children : tree.roots, subtree !== undefined);
 		const crumbs = this.contentEl.createDiv({ cls: 'issue-tree-breadcrumb' });
-		let last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
-		// 根の直下に足す入口。根は枝の行に出ないので、根の名前のすぐ後ろに置く（枝がまだ無い木でも押せる）。
-		addChildButton(crumbs, tree.title, tree.rootPath);
-		for (const node of trail) {
-			crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
-			last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
+		let last: HTMLElement;
+		if (subtree) {
+			// この枝の下だけ：根から部分木の根まで。祖先を押すとそこが根になり、木の根を押すと全部に戻る。部分木の根は押すと開く。
+			last = crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title, attr: { 'data-scope': '' } });
+			for (const node of view.trail) {
+				crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
+				last = crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name });
+				if (node === subtree) linkTo(last, node.name, node.path);
+				else last.dataset.scope = node.path;
+			}
+			addChildButton(crumbs, subtree.name, subtree.path);
+		} else {
+			last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
+			// 根の直下に足す入口。根は枝の行に出ないので、根の名前のすぐ後ろに置く（枝がまだ無い木でも押せる）。
+			addChildButton(crumbs, tree.title, tree.rootPath);
+			for (const node of trail) {
+				crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
+				last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
+			}
 		}
 		last.addClass('is-current');
-		this.renderBranches(tree.roots, trail[trail.length - 1], true);
+		if (view.nodes.length === 0 && (this.filter.focusedOnly || subtree)) {
+			this.contentEl.createDiv({ cls: 'issue-tree-message', text: this.filter.focusedOnly ? t.noFocused : t.noBranchesBelow });
+		}
+		this.renderBranches(view.nodes, trail[trail.length - 1], true, branchNumbers(tree.roots), new Set(view.dimmed));
+	}
+
+	/**
+	 * パネルの上の切り替え：「選んだ枝だけ」「この枝の下だけ」のトグルと、絞り込み中なら「全部」。★の数は scope（木の全体か部分木）で数える。
+	 * ボタンは押してもフォーカスを取らない（取ると ↑↓ などのキーがボタンに行く）。
+	 */
+	private renderFilterBar(scope: IssueTreeNode[], subtree: boolean): void {
+		const bar = this.contentEl.createDiv({ cls: 'issue-tree-filter-bar' });
+		const toggle = (filter: 'focused' | 'subtree', text: string, hint: string, on: boolean) => bar.createDiv({
+			cls: `issue-tree-filter${on ? ' is-active' : ''}`,
+			text,
+			attr: { 'role': 'button', 'aria-pressed': String(on), 'title': hint, 'data-filter': filter },
+		});
+		toggle('focused', t.filterFocused, t.filterFocusedHint, this.filter.focusedOnly);
+		toggle('subtree', t.filterSubtree, t.filterSubtreeHint, subtree);
+		if (this.filter.focusedOnly || subtree) {
+			bar.createDiv({ cls: 'issue-tree-filter', text: t.filterAll, attr: { 'role': 'button', 'title': t.filterAllHint, 'data-filter': 'all' } });
+		}
+		this.focusCount = { el: bar.createSpan({ cls: 'issue-tree-focused-count' }), scope };
+		this.showFocusCount();
+	}
+
+	private showFocusCount(): void {
+		if (!this.focusCount) return;
+		this.focusCount.el.setText(t.focusedCount(countFocused(this.focusCount.scope, this.isFocused)));
+	}
+
+	/** 「この枝の下だけ」のボタン：絞り込み中なら全体に戻し、そうでなければ選んでいる枝の下だけを出す。 */
+	private toggleSubtree(): void {
+		if (this.rootPath !== null && this.filter.subtreeRoot === this.rootPath) {
+			this.setFilter({ subtreeRoot: null });
+			return;
+		}
+		const path = this.selectedBranch();
+		if (path === null) new Notice(t.filterSubtreeNone);
+		else this.setFilter({ subtreeRoot: path });
 	}
 
 	private renderOrphan(reason: OrphanReason, node: IssueTreeNode, importable: boolean): void {
@@ -326,8 +451,9 @@ export class TreeView extends ItemView {
 		box.createDiv({ cls: 'issue-tree-orphan-reason', text: orphanReasonText(reason) });
 		if (canAttachParent({ kind: 'orphan', reason, node })) box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
 		if (importable) this.renderImportHint(box);
-		// 親の無い枝は木に入っていないので、子を足す「＋」を出さない。
-		this.renderBranches([node], node, false);
+		// 親の無い枝は木に入っていないので、子を足す「＋」も★の受け皿も出さず、絞り込まない。
+		this.treePaths = new Set(pathsIn([node]));
+		this.renderBranches([node], node, false, branchNumbers([node]), new Set());
 	}
 
 	private renderImportHint(parent: HTMLElement): void {
@@ -336,13 +462,22 @@ export class TreeView extends ItemView {
 		hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
 	}
 
-	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined, addable: boolean): void {
+	/**
+	 * 枝の行を描く。numbers は木の全体で振った番号（絞り込んでも変えない）、dimmed は★の枝の祖先として薄く出す枝。
+	 * addable は木の枝（子を足せる・動かせる・★を付け外しできる）か。
+	 */
+	private renderBranches(
+		nodes: IssueTreeNode[],
+		active: IssueTreeNode | undefined,
+		addable: boolean,
+		numbers: ReadonlyMap<string, string>,
+		dimmed: ReadonlySet<string>,
+	): void {
 		const list = this.contentEl.createDiv({ cls: 'issue-tree-branches' });
 		const day = this.day = today();
 		this.shown = nodes;
-		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[], prefix: string) => {
-			level.forEach((node, i) => {
-				const number = `${prefix}${i + 1}`;
+		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[]) => {
+			level.forEach((node) => {
 				const item = parent.createDiv({ cls: 'tree-item issue-tree-branch' });
 				const self = linkTo(
 					item.createDiv({ cls: 'tree-item-self is-clickable issue-tree-branch-self' }),
@@ -351,6 +486,7 @@ export class TreeView extends ItemView {
 				);
 				self.toggleClass('is-active', node.path === active?.path);
 				self.toggleClass('issue-tree-selected', node.path === this.selected);
+				self.toggleClass('issue-tree-dimmed', dimmed.has(node.path));
 				this.rows.set(node.path, item);
 				// 動かせる木の枝だけ、行の左に取っ手を置く。タッチ（モバイル）では出さない。
 				if (addable && !Platform.isMobile) {
@@ -364,8 +500,8 @@ export class TreeView extends ItemView {
 					item.addClass('mod-collapsible');
 					this.showCollapsed(node.path, item);
 				}
-				self.createSpan({ cls: 'issue-tree-number', text: number });
-				this.trackHitRow(self.createDiv({ cls: 'tree-item-inner issue-tree-body' }), node, day);
+				self.createSpan({ cls: 'issue-tree-number', text: numbers.get(node.path) ?? '' });
+				this.trackHitRow(self.createDiv({ cls: 'tree-item-inner issue-tree-body' }), node, day, addable);
 				if (node.ambiguousParent) {
 					// 押すと「親を付ける」（今解けている親が選ばれた状態で開く）。親があいまいな枝は、木に載っていても
 					// 親の無い枝の下にあっても、親を付けられる（canAttachParent）。
@@ -376,17 +512,15 @@ export class TreeView extends ItemView {
 					});
 				}
 				if (addable) addChildButton(self, node.name, node.path);
-				if (node.children.length > 0) {
-					renderNodes(item.createDiv({ cls: 'tree-item-children' }), node.children, `${number}.`);
-				}
+				if (node.children.length > 0) renderNodes(item.createDiv({ cls: 'tree-item-children' }), node.children);
 			});
 		};
-		renderNodes(list, nodes, '');
+		renderNodes(list, nodes);
 		list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
 	}
 
-	/** 枝の名前と当たりの部分を描き、当たりのキーが変わったときに描き直せるようにする。 */
-	private trackHitRow(body: HTMLElement, node: IssueTreeNode, day: string): void {
+	/** 枝の名前と当たりの部分を描き、当たりのキーが変わったときに描き直せるようにする。focusable なら★の印で付け外しできる。 */
+	private trackHitRow(body: HTMLElement, node: IssueTreeNode, day: string, focusable: boolean): void {
 		let shown = '';
 		const update = (date: string) => {
 			const keys = readHitKeys(this.app.metadataCache.getCache(node.path)?.frontmatter, date);
@@ -394,7 +528,7 @@ export class TreeView extends ItemView {
 			if (key === shown) return;
 			shown = key;
 			body.empty();
-			renderBranchBody(body, node.name, keys);
+			renderBranchBody(body, node.name, keys, focusable);
 		};
 		update(day);
 		this.hitRows.set(node.path, update);
@@ -478,7 +612,7 @@ export class TreeView extends ItemView {
 		if (path === null) return;
 		// キーやコマンドで木を動かすなら、ドラッグは何も書かずにやめる（落とす先は動かす前の木で決めている）。
 		this.drag.cancel();
-		if (!(await this.mover.move(path, kind))) return;
+		if (!(await this.mover.move(path, kind, (forest) => this.moveScope(forest, path)))) return;
 		// 書いている間にキーで別の枝を選んでいたら、その選択を残す。
 		this.showMoved(this.selected === path ? path : null);
 	}
@@ -493,7 +627,7 @@ export class TreeView extends ItemView {
 	/** 取り消すのは、今出している木の中の移動だけ（見えない木のノートを書き換えない）。 */
 	private async undo(direction: 'undo' | 'redo'): Promise<void> {
 		this.drag.cancel();
-		const path = await this.mover.undo(direction, (moved) => this.rows.has(moved));
+		const path = await this.mover.undo(direction, (moved) => this.treePaths.has(moved));
 		if (path !== null) this.showMoved(path);
 	}
 
@@ -515,6 +649,7 @@ export class TreeView extends ItemView {
 		this.collapsed.clear();
 		for (const path of collapsed) this.collapsed.add(path);
 		if (this.selected !== null) this.selected = renamed(this.selected);
+		if (this.filter.subtreeRoot !== null) this.filter = { ...this.filter, subtreeRoot: renamed(this.filter.subtreeRoot) };
 	}
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
@@ -523,6 +658,19 @@ export class TreeView extends ItemView {
 		const plain = paneType === false;
 		// 取っ手はドラッグだけに使う（押しても開かない）。
 		if (target?.closest('.issue-tree-grip')) return;
+		const filter = target?.closest<HTMLElement>('[data-filter]')?.dataset.filter;
+		if (filter !== undefined) {
+			if (!plain) return;
+			if (filter === 'focused') this.setFilter({ focusedOnly: !this.filter.focusedOnly });
+			else if (filter === 'subtree') this.toggleSubtree();
+			else this.setFilter(NO_FILTER);
+			return;
+		}
+		const scope = target?.closest<HTMLElement>('[data-scope]')?.dataset.scope;
+		if (scope !== undefined) {
+			if (plain) this.setFilter({ subtreeRoot: scope === '' ? null : scope });
+			return;
+		}
 		const toggle = target?.closest<HTMLElement>('[data-collapse]');
 		if (toggle) {
 			const path = toggle.dataset.collapse ?? null;
@@ -544,10 +692,37 @@ export class TreeView extends ItemView {
 			new Notice(t.missingNote(name));
 			return;
 		}
-		if (plain && target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
+		if (target?.closest('[data-focus-toggle]')) {
+			if (plain) void this.mover.toggleFocus(path);
+		} else if (plain && target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
 		else if (plain && target?.closest('.issue-tree-attach-mark')) this.actions.attachParentOf(file);
 		else void this.app.workspace.getLeaf(paneType).openFile(file);
 	}
+
+	/** 木の枝の行の右クリック：「この枝の下だけを出す」と★の付け外し。 */
+	private onContextMenu(event: MouseEvent): void {
+		const target = event.target instanceof Element ? event.target : null;
+		const path = target?.closest<HTMLElement>('.issue-tree-branch-self[data-path]')?.dataset.path;
+		if (!this.movable || path === undefined || !this.rows.has(path)) return;
+		event.preventDefault();
+		const name = noteNameOf(this.rows.get(path), path);
+		const menu = new Menu();
+		menu.addItem((item) => item.setTitle(t.showSubtree).setIcon('list-tree').onClick(() => this.setFilter({ subtreeRoot: path })));
+		menu.addItem((item) => item
+			.setTitle(this.isFocused(path) ? t.unstar(name) : t.star(name))
+			.setIcon('star')
+			.onClick(() => void this.mover.toggleFocus(path)));
+		menu.showAtMouseEvent(event);
+	}
+}
+
+/** パネルのボタンや入力欄にフォーカスがある（キーをふだんどおりに効かせる）。 */
+function onControl(event: KeyboardEvent): boolean {
+	return event.target instanceof Element && event.target.closest('button, input, textarea, select') !== null;
+}
+
+function noteNameOf(row: HTMLElement | undefined, path: string): string {
+	return row?.querySelector<HTMLElement>('[data-name]')?.dataset.name ?? path;
 }
 
 /** 利用者の時間帯の今日（`YYYY-MM-DD`）。 */
@@ -563,10 +738,21 @@ const VERDICT_TEXT: Record<Verdict, string> = {
 	dropped: t.verdictDropped,
 };
 
-/** 1 行目に★と名前、2 行目に状態のバッジ・当たり 1 行・判定日の印。keys が null（根）なら名前だけ。 */
-function renderBranchBody(body: HTMLElement, name: string, keys: HitKeys | null): void {
+/**
+ * 1 行目に★と名前、2 行目に状態のバッジ・当たり 1 行・判定日の印。keys が null（根）なら名前だけ。
+ * focusable（木の枝）なら、★の無い行にも薄い☆を出し、どちらも押すと付け外しする。
+ */
+function renderBranchBody(body: HTMLElement, name: string, keys: HitKeys | null, focusable: boolean): void {
 	const head = body.createDiv({ cls: 'issue-tree-head' });
-	if (keys?.focus) head.createSpan({ cls: 'issue-tree-focus', text: '★', attr: { 'role': 'img', 'aria-label': t.focused } });
+	if (keys && focusable) {
+		head.createSpan({
+			cls: `issue-tree-focus issue-tree-focus-toggle${keys.focus ? '' : ' is-empty'}`,
+			text: keys.focus ? '★' : '☆',
+			attr: { 'role': 'button', 'aria-pressed': String(keys.focus), 'aria-label': keys.focus ? t.unstar(name) : t.star(name), 'data-focus-toggle': '' },
+		});
+	} else if (keys?.focus) {
+		head.createSpan({ cls: 'issue-tree-focus', text: '★', attr: { 'role': 'img', 'aria-label': t.focused } });
+	}
 	head.createSpan({ cls: 'issue-tree-name', text: name });
 	if (!keys) return;
 
