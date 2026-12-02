@@ -56,6 +56,9 @@ export class RecentChildWrites {
 	}
 }
 
+/** cache がそのノートを見せていない（まだ作っていない・読み直している）。 */
+const ABSENT = 'absent';
+
 interface RecentWrite {
 	place: ChildPlace;
 	/** cache がまだ見せうる古い居場所（書く前と、途中で書いた値）。 */
@@ -66,6 +69,9 @@ interface RecentWrite {
 
 /** cache が書いた居場所に追いついたか、ほかの誰かが別の値を書いた。onChanged はそのノートの changed で呼んだとき。 */
 function isSettled(write: RecentWrite, cached: string, onChanged: boolean): boolean {
+	// 書いた直後は、cache がそのノートを読み直している間だけ空になる（実機で確かめた）。追いついたとも、ほかの誰かが書いたとも見なさない。
+	// ノートが消されたときは forgetSettled がファイルの有無で忘れる。
+	if (cached === ABSENT) return false;
 	if (cached === placeKey(write.place)) return onChanged || !write.returned;
 	return !write.stale.has(cached);
 }
@@ -78,7 +84,7 @@ function placeKey(place: ChildPlace): string {
 function cachedPlace(app: App, path: string, index: NoteIndex): string {
 	const file = app.vault.getFileByPath(path);
 	const cache = file && app.metadataCache.getFileCache(file);
-	if (!file || !cache?.frontmatter) return 'absent';
+	if (!file || !cache?.frontmatter) return ABSENT;
 	const parent = readParentLink(app, file, cache, index);
 	return JSON.stringify([parent.kind === 'link' ? parent.resolvedPath : null, numericOrder(cache.frontmatter.order)]);
 }
