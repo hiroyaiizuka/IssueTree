@@ -26,7 +26,7 @@ class WriteHypothesisModal extends Modal {
 		this.setTitle(t.writeHypothesisTitle);
 		const { contentEl } = this;
 		contentEl.createEl('p', { cls: 'issue-tree-write-hypothesis-for', text: t.writeHypothesisFor(noteName(this.path)) });
-		new Setting(contentEl).setName(t.hypothesisText).addText((text) => {
+		new Setting(contentEl).setClass('issue-tree-write-hypothesis-setting').setName(t.hypothesisText).addText((text) => {
 			text.setPlaceholder(t.hypothesisPlaceholder).onChange((value) => {
 				this.text = value;
 				this.update();

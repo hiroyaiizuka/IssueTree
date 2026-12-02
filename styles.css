@@ -220,6 +220,20 @@
 	word-break: break-all;
 }
 
+/* 「当たりを書く…」：当たりは 1 文なので、入力欄を行の幅いっぱいにする。 */
+.issue-tree-write-hypothesis-modal .issue-tree-write-hypothesis-for {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.issue-tree-write-hypothesis-modal .issue-tree-write-hypothesis-setting .setting-item-control {
+	flex: 1 1 auto;
+}
+
+.issue-tree-write-hypothesis-modal .issue-tree-write-hypothesis-input {
+	width: 100%;
+}
+
 /* 折りたたみの三角。子の無い枝にも同じ幅の空きを置き、番号の位置をそろえる。折りたたむと右を向く。 */
 .issue-tree-view .issue-tree-collapse {
 	display: inline-flex;
