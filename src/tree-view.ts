@@ -93,7 +93,7 @@ export class TreeView extends ItemView {
 			? { rows: outlineRows(this.shown, this.collapsed, this.rootPath), rootPath: this.rootPath }
 			: null),
 		canDrop: (path, target) => this.drawnForest !== null && planDrop(this.drawnForest, path, target) !== null,
-		expand: (path) => this.setCollapsed(path, false),
+		expand: (path) => this.applyCollapsed(path, false),
 		drop: (path, target) => void this.dropBranch(path, target),
 	});
 
@@ -119,8 +119,6 @@ export class TreeView extends ItemView {
 		];
 		for (const [modifiers, key, run] of keys) {
 			this.scope.register(modifiers, key, (event) => {
-				// ドラッグ中は、選ぶ・開く・畳む・動かすキーを受けない（行の並びが変わると、落とす先がずれる）。
-				if (this.drag.dragging) return false;
 				// パネルのボタン（取り込む・親を付ける）に移ったフォーカスでは、Enter と Tab をふだんどおりに効かせる。
 				if (event.target instanceof Element && event.target.closest('button, input, textarea, select')) return true;
 				// 枝を出していない（メッセージだけの）ときは、矢印などでふだんどおりスクロールできるようにする。取り消しは木によらない。
@@ -153,6 +151,7 @@ export class TreeView extends ItemView {
 			this.collapsed.clear();
 			for (const path of state.collapsed) if (typeof path === 'string') this.collapsed.add(path);
 			for (const [path, item] of this.rows) this.showCollapsed(path, item);
+			this.drag.cancel();
 		}
 		await super.setState(state, result);
 	}
@@ -422,15 +421,24 @@ export class TreeView extends ItemView {
 		void this.app.workspace.getLeaf(false).openFile(file);
 	}
 
-	/** ←→ と三角。子の無い枝では何もしない。選んでいた枝が隠れたら、折りたたんだ枝を選ぶ。 */
+	/**
+	 * ←→ と三角。子の無い枝では何もしない。選んでいた枝が隠れたら、折りたたんだ枝を選ぶ。
+	 * 行の並びが変わるので、ドラッグ中ならやめる（ドラッグが自分で開くときは applyCollapsed）。
+	 */
 	private setCollapsed(path: string | null, collapse: boolean): void {
+		if (this.applyCollapsed(path, collapse)) this.drag.cancel();
+	}
+
+	/** 折りたたむ・広げる。変えたら true。 */
+	private applyCollapsed(path: string | null, collapse: boolean): boolean {
 		const item = path === null ? undefined : this.rows.get(path);
-		if (path === null || !item?.hasClass('mod-collapsible') || this.collapsed.has(path) === collapse) return;
+		if (path === null || !item?.hasClass('mod-collapsible') || this.collapsed.has(path) === collapse) return false;
 		if (collapse) this.collapsed.add(path);
 		else this.collapsed.delete(path);
 		this.showCollapsed(path, item);
 		if (this.selected !== null && !visibleRows(this.shown, this.collapsed).includes(this.selected)) this.select(path);
 		this.app.workspace.requestSaveLayout();
+		return true;
 	}
 
 	private showCollapsed(path: string, item: HTMLElement): void {
@@ -465,7 +473,10 @@ export class TreeView extends ItemView {
 	/** Alt+↑↓・Tab・Shift+Tab とコマンド。動かした枝は選んだまま、新しい位置で見せる。 */
 	async moveSelected(kind: MoveKind): Promise<void> {
 		const path = this.selectedBranch();
-		if (path === null || !(await this.mover.move(path, kind))) return;
+		if (path === null) return;
+		// キーやコマンドで木を動かすなら、ドラッグは何も書かずにやめる（落とす先は動かす前の木で決めている）。
+		this.drag.cancel();
+		if (!(await this.mover.move(path, kind))) return;
 		// 書いている間にキーで別の枝を選んでいたら、その選択を残す。
 		this.showMoved(this.selected === path ? path : null);
 	}
@@ -479,6 +490,7 @@ export class TreeView extends ItemView {
 
 	/** 取り消すのは、今出している木の中の移動だけ（見えない木のノートを書き換えない）。 */
 	private async undo(direction: 'undo' | 'redo'): Promise<void> {
+		this.drag.cancel();
 		const path = await this.mover.undo(direction, (moved) => this.rows.has(moved));
 		if (path !== null) this.showMoved(path);
 	}

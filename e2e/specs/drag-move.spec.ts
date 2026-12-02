@@ -287,6 +287,36 @@ test("when the browser takes the pointer capture away mid-drag, the drag ends an
   await expect.poll(() => page.evaluate(() => window.app.workspace.getActiveFile()?.path)).toBe(ROOT)
 })
 
+test("folding a branch or moving one with the keys during a drag ends the drag, and letting go writes nothing", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  // 枝B 続ける is chosen in the panel, with the panel in front so that its keys work.
+  await openNote(page, note("枝B 続ける"))
+  await openTree(page)
+  await expect(selectedRow(page)).toHaveText("枝B 続ける")
+  const before = snapshotNotes(vaultDir)
+
+  for (const key of ["ArrowLeft", "Alt+ArrowUp"]) {
+    const from = await grab(page, "資料 メモ")
+    await hover(from, "問い - 誰に届けるか", 0.85)
+    await expect(line(page)).toBeVisible()
+    await page.keyboard.press(key)
+    await expect(line(page), key + " ends the drag").toHaveCount(0)
+    await hover(from, "問い - 誰に届けるか", 0.9)
+    await page.mouse.up()
+    if (key === "ArrowLeft") {
+      await expect.poll(() => visibleBranches(page)).not.toContainEqual([1, "問い - 2回目に来るか"])
+      await page.keyboard.press("ArrowRight")
+    }
+  }
+  // Only the key's own move is written: 枝B goes above 枝A, and 資料 メモ stays where it was.
+  await expectOnlyWritten(page, vaultDir, before, ["枝B 続ける"])
+  await expect.poll(async () => (await branches(page)).filter(([depth]) => depth === 0)).toEqual([
+    [0, "枝B 続ける"],
+    [0, "枝A 集める"],
+    [0, "資料 メモ"],
+  ])
+})
+
 test("a drag and the keys write the same, and undo takes the drag back", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
   const rich = "問い - 前日に送るか"
@@ -420,10 +450,6 @@ test("holding a drag near the bottom of the panel scrolls it", async ({ obsidian
   const beforeWheel = await scrollTop()
   await page.mouse.wheel(0, -160)
   await expect.poll(scrollTop).toBeLessThan(beforeWheel - 100)
-  await expect.poll(markOnRowUnderPointer).toBe(true)
-  // Keys do nothing while dragging (the rows must not change under the drag).
-  await page.keyboard.press("ArrowRight")
-  await page.keyboard.press("Alt+ArrowDown")
   await expect.poll(markOnRowUnderPointer).toBe(true)
   await page.keyboard.press("Escape")
   await page.mouse.up()

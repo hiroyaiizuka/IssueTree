@@ -55,6 +55,8 @@ interface Session {
 	rootPath: string;
 	marks: Marks | null;
 	target: DropTarget | null;
+	/** 端のスクロールで動かした先の scrollTop（その scroll では決め直さない。もう決め直してある）。 */
+	scrolledTo: number | null;
 	/** 開くのを待っている、折りたたんだ枝。 */
 	hovering: string | null;
 	expandTimer: number | null;
@@ -83,11 +85,6 @@ export class BranchDrag {
 
 	constructor(private readonly host: DragHost) {}
 
-	/** ドラッグ中か（しきいを越えて印を出している）。その間、パネルのキーは受けない。 */
-	get dragging(): boolean {
-		return this.session?.started === true;
-	}
-
 	/** 取っ手の pointerdown。マウスとペンだけ（タッチは対象外）。 */
 	begin(event: PointerEvent, grip: HTMLElement, path: string): void {
 		if (this.session || event.button !== 0 || event.pointerType === 'touch') return;
@@ -112,6 +109,7 @@ export class BranchDrag {
 			rootPath: outline.rootPath,
 			marks: null,
 			target: null,
+			scrolledTo: null,
 			hovering: null,
 			expandTimer: null,
 			frame: null,
@@ -184,13 +182,13 @@ export class BranchDrag {
 			if (Math.hypot(session.at.x - session.start.x, session.at.y - session.start.y) < START_DISTANCE) return;
 			this.start(session);
 		}
-		this.update(session);
+		if (this.retarget(session)) this.keepScrolling(session);
 	}
 
 	private onUp(session: Session, event: PointerEvent): void {
 		if (this.session !== session || event.pointerId !== session.pointerId) return;
 		session.at = { x: event.clientX, y: event.clientY };
-		if (session.started) this.update(session);
+		if (session.started) this.retarget(session);
 		const target = session.started ? session.target : null;
 		this.end(true);
 		if (target) this.host.drop(session.path, target);
@@ -216,15 +214,21 @@ export class BranchDrag {
 		};
 		this.host.rows.get(session.path)?.addClass('issue-tree-drag-source');
 		// ホイールなどでスクロールしても、ポインタの下に来た行で落とす先を決め直す（端のスクロールは再開しない。ホイールと引っ張り合わない）。
-		this.host.scroller.addEventListener('scroll', () => this.update(session, false), { signal: session.listeners.signal });
+		const { scroller } = this.host;
+		scroller.addEventListener('scroll', () => {
+			if (scroller.scrollTop !== session.scrolledTo) this.retarget(session);
+		}, { signal: session.listeners.signal });
 		this.host.scroller.addClass('issue-tree-dragging');
 		doc.body.addClass('issue-tree-dragging');
 	}
 
-	/** ポインタの位置から落とす先を決め直し、印を動かす。先に位置を読んでから書く（書いてから読むと、そのたびに組版が走る）。 */
-	private update(session: Session, scrollNearEdge = true): void {
+	/**
+	 * ポインタの位置から落とす先を決め直し、印を動かす。先に位置を読んでから書く（書いてから読むと、そのたびに組版が走る）。
+	 * ポインタがパネルの端の帯にいれば true（端のスクロールを頼むのは呼び出し側）。
+	 */
+	private retarget(session: Session): boolean {
 		const { marks } = session;
-		if (!marks) return;
+		if (!marks) return false;
 		const bounds = this.host.scroller.getBoundingClientRect();
 		const scrolls = edgeStep(bounds, session.at) !== 0;
 		const over = inside(bounds, session.at) ? this.rowAt(session.rows, session.at) : null;
@@ -254,7 +258,7 @@ export class BranchDrag {
 			marks.box.setCssProps(placed.position);
 		}
 		this.waitToExpand(session, placed?.spot.kind === 'into' && over?.zone === 'into' && placed.spot.path === over.path ? over.path : null);
-		if (scrolls && scrollNearEdge) this.keepScrolling(session);
+		return scrolls;
 	}
 
 	/** ポインタが乗っている行と、行の中の所。先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
@@ -321,7 +325,7 @@ export class BranchDrag {
 					this.host.expand(path);
 					session.rows = this.host.outline()?.rows ?? session.rows;
 					session.hovering = null;
-					this.update(session);
+					this.retarget(session);
 				}, EXPAND_AFTER);
 	}
 
@@ -340,7 +344,9 @@ export class BranchDrag {
 			// テーマが滑らかなスクロールにしていても、1 フレームずつその場で動かす。
 			scroller.scrollBy({ top: step, behavior: 'instant' });
 			// 動いたら、このフレームのうちに落とす先を決め直し、次のフレームを頼む。動かなければ止まる。
-			if (scroller.scrollTop !== before) this.update(session);
+			if (scroller.scrollTop === before) return;
+			session.scrolledTo = scroller.scrollTop;
+			if (this.retarget(session)) this.keepScrolling(session);
 		});
 	}
 
