@@ -69,6 +69,19 @@ const en = {
 	attachChanged: 'The tree changed, so nothing was written. Run the command again.',
 	attachFailed: (name: string) => `Could not write the parent of "${name}".`,
 	attachNotNeeded: (name: string) => `"${name}" has a parent that leads to a root without doubt, or only an ancestor is missing one, so nothing was opened.`,
+	verdictOpen: 'Open',
+	verdictTesting: 'Testing',
+	verdictHit: 'Hit',
+	verdictMiss: 'Miss',
+	verdictDropped: 'Dropped',
+	verdictUnreadable: 'Unreadable state',
+	verdictUnreadableHint: 'verdict must be one of open, testing, hit, miss or dropped (lower case).',
+	noHypothesis: 'No hypothesis yet',
+	focused: 'Focused branch',
+	due: 'Check date reached',
+	dueHint: (date: string) => `Check by ${date}.`,
+	checkByUnreadable: 'Unreadable check date',
+	checkByUnreadableHint: 'check_by must be a date written as YYYY-MM-DD.',
 };
 
 const ja: typeof en = {
@@ -140,6 +153,19 @@ const ja: typeof en = {
 	attachChanged: '木が変わったので、何も書きませんでした。もう一度打ってください。',
 	attachFailed: (name: string) => `「${name}」の親を書けませんでした。`,
 	attachNotNeeded: (name: string) => `「${name}」の parent は根に着くか、親の無いのは祖先なので、開きませんでした。`,
+	verdictOpen: '未着手',
+	verdictTesting: '検証中',
+	verdictHit: '当たり',
+	verdictMiss: '外れ',
+	verdictDropped: '閉じた',
+	verdictUnreadable: '状態が読めない',
+	verdictUnreadableHint: 'verdict は open・testing・hit・miss・dropped のどれか（小文字）にしてください。',
+	noHypothesis: '当たりがまだ無い',
+	focused: '選んだ枝（★）',
+	due: '判定日が来た',
+	dueHint: (date: string) => `判定日は ${date} です。`,
+	checkByUnreadable: '判定日が読めない',
+	checkByUnreadableHint: 'check_by は YYYY-MM-DD の日付にしてください。',
 };
 
 export const t = getLanguage().startsWith('ja') ? ja : en;

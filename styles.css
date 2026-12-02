@@ -32,6 +32,105 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* 枝の行：1 行目に★と名前、2 行目に状態のバッジ・当たり 1 行・判定日の印。色は Obsidian の変数だけで付ける。 */
+.issue-tree-view .issue-tree-branch-self {
+	align-items: flex-start;
+}
+
+.issue-tree-view .issue-tree-body {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	min-width: 0;
+}
+
+.issue-tree-view .issue-tree-head {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-2-2);
+	min-width: 0;
+}
+
+/* 区切りの無い長い名前（英数字だけなど）でも、パネルの幅で折り返す。 */
+.issue-tree-view .issue-tree-name {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.issue-tree-view .issue-tree-focus {
+	flex-shrink: 0;
+	color: var(--text-accent);
+}
+
+.issue-tree-view .issue-tree-hit {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-1) var(--size-2-2);
+	min-width: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.issue-tree-view .issue-tree-verdict {
+	flex-shrink: 0;
+	padding: 0 var(--size-2-2);
+	border: var(--border-width) solid currentColor;
+	border-radius: var(--radius-s);
+	line-height: var(--line-height-tight);
+}
+
+.issue-tree-view .issue-tree-verdict[data-verdict="open"],
+.issue-tree-view .issue-tree-verdict[data-verdict="dropped"] {
+	color: var(--text-faint);
+}
+
+.issue-tree-view .issue-tree-verdict[data-verdict="dropped"] {
+	background-color: var(--background-modifier-hover);
+}
+
+.issue-tree-view .issue-tree-verdict[data-verdict="testing"] {
+	color: var(--text-accent);
+}
+
+.issue-tree-view .issue-tree-verdict[data-verdict="hit"] {
+	color: var(--text-success);
+}
+
+.issue-tree-view .issue-tree-verdict[data-verdict="miss"] {
+	color: var(--text-error);
+}
+
+.issue-tree-view .issue-tree-verdict[data-verdict="unreadable"],
+.issue-tree-view .issue-tree-check-by-unreadable {
+	flex-shrink: 0;
+	color: var(--text-warning);
+}
+
+/* 長い当たりは 1 行で切る。狭い幅では、印が次の行に回る。 */
+.issue-tree-view .issue-tree-hypothesis {
+	flex: 1 1 8em;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.issue-tree-view .issue-tree-hypothesis.is-empty {
+	color: var(--text-faint);
+	font-style: italic;
+}
+
+.issue-tree-view .issue-tree-due {
+	flex-shrink: 0;
+	padding: 0 var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	line-height: var(--line-height-tight);
+}
+
 .issue-tree-view .issue-tree-ambiguous {
 	flex-shrink: 0;
 	margin-inline-start: var(--size-4-2);

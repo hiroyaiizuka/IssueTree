@@ -30,6 +30,7 @@ interface E2EObsidianApp {
   fileManager: {
     renameFile(file: E2EFile, newPath: string): Promise<void>
     trashFile(file: E2EFile): Promise<void>
+    processFrontMatter(file: E2EFile, fn: (frontmatter: Record<string, unknown>) => void): Promise<void>
   }
   workspace: {
     layoutReady: boolean

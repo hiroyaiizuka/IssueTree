@@ -1,4 +1,5 @@
-import { type App, debounce, ItemView, Keymap, Notice, type PaneType, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
+import { type App, debounce, ItemView, Keymap, moment, Notice, type PaneType, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
+import { type HitKeys, readHitKeys, type Verdict } from './core/hit-keys';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import type { LongformIndex } from './core/longform-index';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
@@ -42,6 +43,10 @@ export class TreeView extends ItemView {
 	// 同期やフォルダの改名で create・rename・delete がまとめて来ても、組み直しは 1 回にする。
 	private readonly refreshSoon = debounce(() => this.refresh(), 100, true);
 	private renderedKey = '';
+	/** 枝の行の判定日が来た印を描いた日。 */
+	private day = today();
+	/** 描いている枝の行ごとに、当たりの部分を今の frontmatter で描き直す関数（パス → 関数）。 */
+	private readonly hitRows = new Map<string, (day: string) => void>();
 
 	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions) {
 		super(leaf);
@@ -74,6 +79,8 @@ export class TreeView extends ItemView {
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
 			if (treeSignature(cache) !== (this.signatures.get(file.path) ?? null)) this.rebuild();
+			// 当たりのキーだけが変わったときは、木を組み直さずにその 1 枚の行だけ描き直す。
+			this.hitRows.get(file.path)?.(today());
 		}));
 		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
 		this.registerEvent(vault.on('rename', (file) => this.rebuildFor(file)));
@@ -81,6 +88,12 @@ export class TreeView extends ItemView {
 
 		this.file = workspace.getActiveFile();
 		this.rebuild();
+		// 判定日が来た印は日付で変わるので、パネルを開いたまま日付が変わったら、印の変わる行だけ描き直す。
+		this.registerInterval(window.setInterval(() => {
+			if (today() === this.day) return;
+			this.day = today();
+			for (const update of this.hitRows.values()) update(this.day);
+		}, 60_000));
 		// 起動時にパネルが復元されると、ノートより先に開くことがある。create は Vault を読み込む間
 		// 既にあるファイルごとにも来るので、レイアウトが整ってから受ける。
 		const wasReady = workspace.layoutReady;
@@ -142,6 +155,7 @@ export class TreeView extends ItemView {
 	private render(state: PanelState): void {
 		const root = this.contentEl;
 		root.empty();
+		this.hitRows.clear();
 		switch (state.kind) {
 			case 'no-file':
 				root.createDiv({ cls: 'issue-tree-message', text: t.noFile });
@@ -189,6 +203,7 @@ export class TreeView extends ItemView {
 
 	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined, addable: boolean): void {
 		const list = this.contentEl.createDiv({ cls: 'issue-tree-branches' });
+		const day = this.day = today();
 		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[], prefix: string) => {
 			level.forEach((node, i) => {
 				const number = `${prefix}${i + 1}`;
@@ -200,7 +215,7 @@ export class TreeView extends ItemView {
 				);
 				self.toggleClass('is-active', node.path === active?.path);
 				self.createSpan({ cls: 'issue-tree-number', text: number });
-				self.createSpan({ cls: 'tree-item-inner issue-tree-name', text: node.name });
+				this.trackHitRow(self.createDiv({ cls: 'tree-item-inner issue-tree-body' }), node, day);
 				if (node.ambiguousParent) {
 					// 押すと「親を付ける」（今解けている親が選ばれた状態で開く）。親があいまいな枝は、木に載っていても
 					// 親の無い枝の下にあっても、親を付けられる（canAttachParent）。
@@ -218,6 +233,21 @@ export class TreeView extends ItemView {
 		};
 		renderNodes(list, nodes, '');
 		list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+	}
+
+	/** 枝の名前と当たりの部分を描き、当たりのキーが変わったときに描き直せるようにする。 */
+	private trackHitRow(body: HTMLElement, node: IssueTreeNode, day: string): void {
+		let shown = '';
+		const update = (date: string) => {
+			const keys = readHitKeys(this.app.metadataCache.getCache(node.path)?.frontmatter, date);
+			const key = JSON.stringify(keys);
+			if (key === shown) return;
+			shown = key;
+			body.empty();
+			renderBranchBody(body, node.name, keys);
+		};
+		update(day);
+		this.hitRows.set(node.path, update);
 	}
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
@@ -242,6 +272,46 @@ export class TreeView extends ItemView {
 		if (plain && target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
 		else if (plain && target?.closest('.issue-tree-attach-mark')) this.actions.attachParentOf(file);
 		else void this.app.workspace.getLeaf(paneType).openFile(file);
+	}
+}
+
+/** 利用者の時間帯の今日（`YYYY-MM-DD`）。 */
+function today(): string {
+	return moment().locale('en').format('YYYY-MM-DD');
+}
+
+const VERDICT_TEXT: Record<Verdict, string> = {
+	open: t.verdictOpen,
+	testing: t.verdictTesting,
+	hit: t.verdictHit,
+	miss: t.verdictMiss,
+	dropped: t.verdictDropped,
+};
+
+/** 1 行目に★と名前、2 行目に状態のバッジ・当たり 1 行・判定日の印。keys が null（根）なら名前だけ。 */
+function renderBranchBody(body: HTMLElement, name: string, keys: HitKeys | null): void {
+	const head = body.createDiv({ cls: 'issue-tree-head' });
+	if (keys?.focus) head.createSpan({ cls: 'issue-tree-focus', text: '★', attr: { 'role': 'img', 'aria-label': t.focused } });
+	head.createSpan({ cls: 'issue-tree-name', text: name });
+	if (!keys) return;
+
+	const line = body.createDiv({ cls: 'issue-tree-hit' });
+	if (keys.verdict === null) {
+		line.createSpan({
+			cls: 'issue-tree-verdict',
+			text: t.verdictUnreadable,
+			attr: { 'data-verdict': 'unreadable', 'title': t.verdictUnreadableHint },
+		});
+	} else {
+		line.createSpan({ cls: 'issue-tree-verdict', text: VERDICT_TEXT[keys.verdict], attr: { 'data-verdict': keys.verdict } });
+	}
+	if (keys.hypothesis === null) line.createSpan({ cls: 'issue-tree-hypothesis is-empty', text: t.noHypothesis });
+	else line.createSpan({ cls: 'issue-tree-hypothesis', text: keys.hypothesis, attr: { title: keys.hypothesis } });
+	if (keys.due && keys.checkBy.kind === 'date') {
+		line.createSpan({ cls: 'issue-tree-due', text: t.due, attr: { title: t.dueHint(keys.checkBy.date) } });
+	}
+	if (keys.checkBy.kind === 'unreadable') {
+		line.createSpan({ cls: 'issue-tree-check-by-unreadable', text: t.checkByUnreadable, attr: { title: t.checkByUnreadableHint } });
 	}
 }
 
