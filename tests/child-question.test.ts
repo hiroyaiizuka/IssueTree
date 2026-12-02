@@ -101,6 +101,16 @@ describe('childQuestionName', () => {
 		expect(childQuestionName(`${'a'.repeat(80)} b`, free).truncated).toBe(true);
 	});
 
+	it('decides whether it cut in linear time, even for a very long paste', () => {
+		const started = performance.now();
+		expect(childQuestionName(`${'.'.repeat(50_000)}x${'\u3000'.repeat(50_000)}y`, free).truncated).toBe(true);
+		expect(performance.now() - started).toBeLessThan(500);
+	});
+
+	it('keeps < with a combining long solidus as the single character it composes to', () => {
+		expect(nameOf('<\u0338 は成り立つか')).toBe('問い - \u226e は成り立つか');
+	});
+
 	it('drops leading spaces and dots before cutting, so they do not use up the 80 characters', () => {
 		expect(childQuestionName(` ..${'a'.repeat(80)}`, free)).toEqual({ name: `問い - ${'a'.repeat(80)}`, numbered: false, truncated: false });
 	});

@@ -28,8 +28,9 @@ export interface ChildQuestionName {
  * Vault のどこかに同じ名前（大文字と小文字・NFC と NFD の違いは同じとみなす）があれば true を返す。
  */
 export function childQuestionName(question: string, isTaken: (name: string) => boolean): ChildQuestionName {
-	// 置き換え → NFC → 続く空白を 1 つに → 切る → 前後を落とす、の順。
-	const replaced = withoutControlCharacters(question.replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' '));
+	// 置き換え → NFC → 続く空白を 1 つに → 切る → 前後を落とす、の順。置き換えの前にも NFC にそろえる
+	// （`<` と結合文字の U+0338 が ≮ にまとまる前に `<` だけを空白にして、結合文字を 1 つ残さないため）。
+	const replaced = withoutControlCharacters(question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' '));
 	const text = replaced.normalize('NFC').replace(/ {2,}/g, ' ');
 	for (let n = 1; ; n++) {
 		const suffix = n === 1 ? '' : ` ${n}`;
@@ -54,6 +55,8 @@ export function questionLine(question: string): string {
 const LEADING_TRIM = /^[\s.]+/;
 // 末尾の `.md` も落とす（残すと `….md.md` になり、名前からリンクを引くときに拡張子が 1 つ余る）。
 const TRAILING_TRIM = /(?:[\s.]|\.md)+$/i;
+/** 切った後ろの残り全体が、末尾で落とす文字だけでできている（先頭から 1 回なめるので、長い文でも線形）。 */
+const ONLY_TRIMMED = /^(?:[\s.]|\.md)*$/i;
 
 /**
  * 書記素の切れ目で、80 文字（コードポイント。取り込みの根の名前と AI への束の規則と同じ数え方）以内かつ
@@ -75,7 +78,8 @@ function fitQuestion(text: string, suffix: string): { fitted: string; truncated:
 	}
 	const trimmed = fitted.replace(TRAILING_TRIM, '');
 	// 切った後ろに残るのが、どのみち落とす空白・`.`・`.md` だけなら、切ったとは言わない。
-	return { fitted: trimmed || EMPTY_QUESTION, truncated: trimmed !== body.replace(TRAILING_TRIM, '') };
+	const rest = body.slice(fitted.length);
+	return { fitted: trimmed || EMPTY_QUESTION, truncated: !ONLY_TRIMMED.test(rest) };
 }
 
 /** 貼り付けたタブなどの制御文字も、ファイル名に使えない OS があるので空白にする。 */
