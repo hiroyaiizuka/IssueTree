@@ -1,5 +1,5 @@
 import { type App, Modal, moment, Notice, normalizePath, Setting, type TFile } from 'obsidian';
-import { childQuestionName, childQuestionNote } from './core/child-question';
+import { childQuestionName, childQuestionNote, questionLine } from './core/child-question';
 import { nameKey, type NoteIndex, parentFolder, shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
@@ -47,7 +47,8 @@ class AddChildModal extends Modal {
 		const update = () => {
 			const empty = this.question.trim() === '';
 			if (addButton) addButton.disabled = empty || this.running;
-			preview.setText(empty ? '' : t.addChildCreates(this.target(index).path));
+			const target = empty ? null : this.target(index);
+			preview.setText(target === null ? '' : `${t.addChildCreates(target.path)}${target.truncated ? t.addChildKeepsFullText : ''}`);
 		};
 
 		new Setting(contentEl).setName(t.addChildQuestionText).addText((text) => {
@@ -77,10 +78,10 @@ class AddChildModal extends Modal {
 	}
 
 	/** 作るノートの名前とパス。親と同じフォルダに、Vault 全体で重ならない名前で置く。 */
-	private target(index: NoteIndex): { name: string; numbered: boolean; path: string } {
-		const { name, numbered } = childQuestionName(this.question, (candidate) => index.has(nameKey(candidate)));
+	private target(index: NoteIndex): { name: string; numbered: boolean; truncated: boolean; path: string } {
+		const { name, numbered, truncated } = childQuestionName(this.question, (candidate) => index.has(nameKey(candidate)));
 		const folder = parentFolder(this.parent.path);
-		return { name, numbered, path: normalizePath(folder === '' ? `${name}.md` : `${folder}/${name}.md`) };
+		return { name, numbered, truncated, path: normalizePath(folder === '' ? `${name}.md` : `${folder}/${name}.md`) };
 	}
 
 	private async add(): Promise<void> {
@@ -96,7 +97,7 @@ class AddChildModal extends Modal {
 			return;
 		}
 		const index = vaultNoteIndex(app);
-		const { name, numbered, path } = this.target(index);
+		const { name, numbered, truncated, path } = this.target(index);
 		const order = writes.appendOrder(app, forest, parent.path, null);
 		const before = writes.cachedPlace(app, path);
 		try {
@@ -105,6 +106,8 @@ class AddChildModal extends Modal {
 				order,
 				// 利用者の時間帯の日付。数字は、表示の言語によらず ASCII で書く。
 				updated: moment().locale('en').format('YYYY-MM-DD'),
+				// 名前で切ったときだけ、問いの全文を本文の先頭に残す。
+				question: truncated ? questionLine(this.question) : null,
 			}));
 		} catch (error) {
 			console.error(`IssueTree: could not create ${path}`, error);
