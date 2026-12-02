@@ -287,31 +287,37 @@ test("when the browser takes the pointer capture away mid-drag, the drag ends an
   await expect.poll(() => page.evaluate(() => window.app.workspace.getActiveFile()?.path)).toBe(ROOT)
 })
 
-test("folding a branch with the keys during a drag moves the marks to the rows now shown, and the drop lands there", async ({ obsidian }) => {
+test("folding a branch or moving one with the keys during a drag ends the drag, and letting go writes nothing", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
   // 枝B 続ける is chosen in the panel, with the panel in front so that its keys work.
   await openNote(page, note("枝B 続ける"))
   await openTree(page)
   await expect(selectedRow(page)).toHaveText("枝B 続ける")
   const before = snapshotNotes(vaultDir)
-  const memo = read(vaultDir, "資料 メモ")
 
-  const from = await grab(page, "資料 メモ")
-  await hover(from, "問い - 2回目に来るか", 0.5)
-  await expect(box(page)).toBeVisible()
-  // Folding 枝B hides its children; the pointer stays where it is, now over the rows below 枝B.
-  await page.keyboard.press("ArrowLeft")
-  await expect.poll(() => visibleBranches(page)).not.toContainEqual([1, "問い - 2回目に来るか"])
-  await hover(from, "枝B 続ける", 0.5)
-  await expect(box(page)).toBeVisible()
-  const boxed = await box(page).boundingBox()
-  const row = await rowSelf(page, "枝B 続ける").boundingBox()
-  expect(Math.abs((boxed?.y ?? 0) - (row?.y ?? -100))).toBeLessThan(4)
-  await page.mouse.up()
-
-  // 枝B's children have no order, so 資料 メモ gets none.
-  await expect.poll(() => read(vaultDir, "資料 メモ")).toBe(memo.replace('parent: "[[週末の勉強会]]"', 'parent: "[[枝B 続ける]]"'))
-  await expectOnlyWritten(page, vaultDir, before, ["資料 メモ"])
+  for (const key of ["ArrowLeft", "Alt+ArrowUp"]) {
+    const from = await grab(page, "資料 メモ")
+    await hover(from, "問い - 誰に届けるか", 0.85)
+    await expect(line(page)).toBeVisible()
+    const row = await rowSelf(page, "問い - 誰に届けるか").boundingBox()
+    if (!row) throw new Error("no row 問い - 誰に届けるか")
+    await page.keyboard.press(key)
+    await expect(line(page), key + " ends the drag").toHaveCount(0)
+    // The rows may be drawn again by the key, so move by where the row was.
+    await page.mouse.move(from.x, row.y + row.height * 0.9, { steps: 4 })
+    await page.mouse.up()
+    if (key === "ArrowLeft") {
+      await expect.poll(() => visibleBranches(page)).not.toContainEqual([1, "問い - 2回目に来るか"])
+      await page.keyboard.press("ArrowRight")
+    }
+  }
+  // Only the key's own move is written: 枝B goes above 枝A, and 資料 メモ stays where it was.
+  await expectOnlyWritten(page, vaultDir, before, ["枝B 続ける"])
+  await expect.poll(async () => (await branches(page)).filter(([depth]) => depth === 0)).toEqual([
+    [0, "枝B 続ける"],
+    [0, "枝A 集める"],
+    [0, "資料 メモ"],
+  ])
 })
 
 test("a drag and the keys write the same, and undo takes the drag back", async ({ obsidian }) => {

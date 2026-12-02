@@ -50,7 +50,7 @@ interface Session {
 	indent: number;
 	/** 右から左に書く言語（段が左へ深くなる）。 */
 	rtl: boolean;
-	/** 見えている行。決め直すたびに読み直す（ドラッグ中に畳む・開く・キーで動かすと変わる）。 */
+	/** 見えている行。ドラッグ中に変わるのは、ドラッグが折りたたんだ枝を開いたときだけ（ほかで変われば、パネルがドラッグをやめる）。 */
 	rows: OutlineRow[];
 	rootPath: string;
 	marks: Marks | null;
@@ -230,9 +230,7 @@ export class BranchDrag {
 	 */
 	private retarget(session: Session): boolean {
 		const { marks } = session;
-		const outline = this.host.outline();
-		if (!marks || !outline) return false;
-		session.rows = outline.rows;
+		if (!marks) return false;
 		const bounds = this.host.scroller.getBoundingClientRect();
 		const scrolls = edgeStep(bounds, session.at) !== 0;
 		const over = inside(bounds, session.at) ? this.rowAt(session.rows, session.at) : null;
@@ -327,6 +325,7 @@ export class BranchDrag {
 					session.expandTimer = null;
 					if (this.session !== session) return;
 					this.host.expand(path);
+					session.rows = this.host.outline()?.rows ?? session.rows;
 					session.hovering = null;
 					if (this.retarget(session)) this.keepScrolling(session);
 				}, EXPAND_AFTER);
