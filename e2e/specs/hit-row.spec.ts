@@ -114,7 +114,13 @@ async function screenshot(page: Page, testInfo: TestInfo, theme: "light" | "dark
     document.body.classList.toggle("theme-dark", dark)
     document.body.classList.toggle("theme-light", !dark)
   }, theme === "dark")
-  const body = await panel(page).screenshot()
+  // From the top of the panel to the last row, without the empty sidebar and the status bar below it.
+  const clip = await panel(page).evaluate((root) => {
+    const box = root.getBoundingClientRect()
+    const bottom = root.querySelector(".issue-tree-branches")?.getBoundingClientRect().bottom ?? box.bottom
+    return { x: box.x, y: box.y, width: box.width, height: Math.min(box.height, bottom - box.y + 16) }
+  })
+  const body = await page.screenshot({ clip })
   fs.writeFileSync(testInfo.outputPath(`panel-${theme}.png`), body)
   await testInfo.attach(`panel-${theme}`, { body, contentType: "image/png" })
 }

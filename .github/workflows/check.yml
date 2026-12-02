@@ -42,6 +42,8 @@ jobs:
         with:
           path: ~/.cache/obsidian-plugin-e2e
           key: obsidian-e2e-${{ hashFiles('e2e/obsidian/paths.ts') }}
+      # 日本語のノート名と文言をスクリーンショットで読めるようにする（ランナーには CJK のフォントが無い）
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
       # 本物の Obsidian（固定した版の AppImage）を仮想ディスプレイで起動して確かめる
       - run: xvfb-run -a npm run test:e2e
       # パネルのスクリーンショット（e2e/specs/hit-row.spec.ts が撮る）。通っても落ちても残す。
