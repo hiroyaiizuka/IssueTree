@@ -83,8 +83,10 @@ export function planMove(forest: ParentLinkForest, path: string, kind: MoveKind,
 /**
  * path の枝を target に落とすときに書くこと。落とせない（根・木の外・別の木・自分か自分の子孫の中・after が兄弟に無い）
  * ときと、今と同じ位置のときは null（何も書かない）。今の親に into で落とすと、兄弟の末尾へ「間に入れる」規則で動かす。
+ * scope があれば、見えている兄弟の中で今と同じ位置（すぐ前の見えている兄弟の後・見えている兄弟の末尾）も null にする
+ * （隠れた兄弟をまたいで `order` だけ書き換えると、パネルでは何も動かないのにノートが書き換わる）。
  */
-export function planDrop(forest: ParentLinkForest, path: string, target: DropTarget): MovePlan | null {
+export function planDrop(forest: ParentLinkForest, path: string, target: DropTarget, scope?: MoveScope): MovePlan | null {
 	const place = forest.place(path);
 	if (place?.kind !== 'branch') return null;
 	const { trail, tree } = place;
@@ -98,6 +100,12 @@ export function planDrop(forest: ParentLinkForest, path: string, target: DropTar
 	const from = { parentPath, order: self.order };
 	const others = forest.children(target.parentPath).filter((sibling) => sibling.path !== path);
 	const moves = target.parentPath !== parentPath;
+	if (scope && !moves) {
+		const shown = siblings.filter((sibling) => sibling.path === path || scope.visible.has(sibling.path));
+		const at = shown.indexOf(self);
+		const unchanged = target.kind === 'into' ? at === shown.length - 1 : target.after === (shown[at - 1]?.path ?? null);
+		if (unchanged) return null;
+	}
 
 	if (target.kind === 'into' && moves) {
 		const order = appendOrder(others.map((child) => child.order));

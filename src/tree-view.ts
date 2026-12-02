@@ -24,6 +24,7 @@ import { isRecord, type LongformIndex } from './core/longform-index';
 import { ancestorsOf, nextRow, outlineRows, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
 import { branchNumbers, countFocused, type FilteredTree, filterTree, NO_FILTER, type TreeFilter } from './core/tree-filter';
+import { noteName } from './core/vault-links';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
 import { BranchDrag } from './tree-drag';
@@ -103,7 +104,8 @@ export class TreeView extends ItemView {
 		outline: () => (this.movable && this.rootPath !== null
 			? { rows: outlineRows(this.shown, this.collapsed, this.rootPath), rootPath: this.rootPath }
 			: null),
-		canDrop: (path, target) => this.drawnForest !== null && planDrop(this.drawnForest, path, target) !== null,
+		canDrop: (path, target) => this.drawnForest !== null
+			&& planDrop(this.drawnForest, path, target, this.moveScope(this.drawnForest, path)) !== null,
 		expand: (path) => this.applyCollapsed(path, false),
 		drop: (path, target) => void this.dropBranch(path, target),
 	});
@@ -325,7 +327,7 @@ export class TreeView extends ItemView {
 		this.drawnForest = this.forest;
 		const state = this.stateFor(this.forest);
 		// 同じ中身なら描き直さない（スクロールの位置を保つ）。
-		const key = JSON.stringify(state);
+		const key = JSON.stringify(state, (name, value: unknown) => (name === 'view' ? viewKey(value as FilteredTree) : value));
 		if (key !== this.renderedKey) {
 			this.renderedKey = key;
 			this.render(state);
@@ -416,7 +418,8 @@ export class TreeView extends ItemView {
 		}
 		last.addClass('is-current');
 		if (view.nodes.length === 0 && (this.filter.focusedOnly || subtree)) {
-			this.contentEl.createDiv({ cls: 'issue-tree-message', text: this.filter.focusedOnly ? t.noFocused : t.noBranchesBelow });
+			const empty = subtree?.children.length === 0;
+			this.contentEl.createDiv({ cls: 'issue-tree-message', text: empty || !this.filter.focusedOnly ? t.noBranchesBelow : t.noFocused });
 		}
 		this.renderBranches(view.nodes, trail[trail.length - 1], true, branchNumbers(tree.roots), new Set(view.dimmed));
 	}
@@ -563,7 +566,7 @@ export class TreeView extends ItemView {
 		if (this.selected === null || !this.rows.has(this.selected)) return;
 		const file = this.app.vault.getFileByPath(this.selected);
 		if (!file) {
-			new Notice(t.missingNote(noteNameOf(this.rows.get(this.selected), this.selected)));
+			new Notice(t.missingNote(noteName(this.selected)));
 			return;
 		}
 		void this.app.workspace.getLeaf(false).openFile(file);
@@ -633,7 +636,7 @@ export class TreeView extends ItemView {
 	private async dropBranch(path: string, target: DropTarget): Promise<void> {
 		// 取っ手を押してもフォーカスは移らない（pointerdown を止める）ので、続けてキー（取り消しなど）が効くようパネルを前にする。
 		this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
-		if (await this.mover.drop(path, target)) this.showMoved(path);
+		if (await this.mover.drop(path, target, (forest) => this.moveScope(forest, path))) this.showMoved(path);
 	}
 
 	/**
@@ -724,7 +727,7 @@ export class TreeView extends ItemView {
 		const path = target?.closest<HTMLElement>('.issue-tree-branch-self[data-path]')?.dataset.path;
 		if (!this.movable || path === undefined || !this.rows.has(path)) return;
 		event.preventDefault();
-		const name = noteNameOf(this.rows.get(path), path);
+		const name = noteName(path);
 		const menu = new Menu();
 		menu.addItem((item) => item.setTitle(t.showSubtree).setIcon('list-tree').onClick(() => this.setFilter({ subtreeRoot: path })));
 		menu.addItem((item) => item
@@ -740,8 +743,9 @@ function onControl(event: KeyboardEvent): boolean {
 	return event.target instanceof Element && event.target.closest('button, input, textarea, select') !== null;
 }
 
-function noteNameOf(row: HTMLElement | undefined, path: string): string {
-	return row?.querySelector<HTMLElement>('[data-name]')?.dataset.name ?? path;
+/** 描き直しの鍵に入れる絞り込み：残した枝のパスで足りる（形は木から決まる）。木を 2 度並べない。 */
+function viewKey(view: FilteredTree): unknown {
+	return [view.rootPath, view.trail.map((node) => node.path), view.dimmed, visibleRows(view.nodes, new Set())];
 }
 
 /** 利用者の時間帯の今日（`YYYY-MM-DD`）。 */

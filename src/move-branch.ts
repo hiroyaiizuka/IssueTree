@@ -118,8 +118,8 @@ export class BranchMover {
 	}
 
 	/** ドラッグで落とした枝を、キーボードと同じ規則で書く。落とせない所（自分の子孫の中・今と同じ位置）なら何も書かずに false。 */
-	drop(path: string, target: DropTarget): Promise<boolean> {
-		return this.enqueue(() => this.runPlan((forest) => planDrop(forest, path, target)));
+	drop(path: string, target: DropTarget, scopeFor?: (forest: ParentLinkForest) => MoveScope | undefined): Promise<boolean> {
+		return this.enqueue(() => this.runPlan((forest) => planDrop(forest, path, target, scopeFor?.(forest))));
 	}
 
 	/**
