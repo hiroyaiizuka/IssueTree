@@ -77,6 +77,12 @@ describe('childQuestionName', () => {
 		expect(nameOf('理由\tは\u0000か\u007f')).toBe('問い - 理由 は か');
 	});
 
+	it('drops a trailing .md, which would leave the note with two extensions', () => {
+		expect(nameOf('設定は config.md')).toBe('問い - 設定は config');
+		expect(nameOf('a.MD.md .')).toBe('問い - a');
+		expect(nameOf('mdを読む')).toBe('問い - mdを読む');
+	});
+
 	it('trims a space left at the cut', () => {
 		expect(nameOf(`${'a'.repeat(79)} b`)).toBe(`問い - ${'a'.repeat(79)}`);
 	});

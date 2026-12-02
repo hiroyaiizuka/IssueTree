@@ -161,13 +161,13 @@ export class TreeView extends ItemView {
 	private renderTree(tree: IssueTree, trail: IssueTreeNode[]): void {
 		const crumbs = this.contentEl.createDiv({ cls: 'issue-tree-breadcrumb' });
 		let last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
+		// 根の直下に足す入口。根は枝の行に出ないので、根の名前のすぐ後ろに置く（枝がまだ無い木でも押せる）。
+		addChildButton(crumbs, tree.title, tree.rootPath);
 		for (const node of trail) {
 			crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
 			last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
 		}
 		last.addClass('is-current');
-		// 根の直下に足す入口（根は枝の行に出ないので、パンくずの端に置く。枝がまだ無い木でも押せる）。
-		addChildButton(crumbs, tree.title, tree.rootPath);
 		this.renderBranches(tree.roots, trail[trail.length - 1], true);
 	}
 
@@ -222,12 +222,14 @@ export class TreeView extends ItemView {
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
 		const target = event.target instanceof Element ? event.target : null;
+		// 中クリックや Mod クリックは、ボタンを動かさない。枝の上ならノートを開く（行と同じ）。
+		const plain = paneType === false;
 		if (target?.closest('.issue-tree-import-button')) {
-			if (this.file) this.actions.importFor(this.file);
+			if (plain && this.file) this.actions.importFor(this.file);
 			return;
 		}
 		if (target?.closest('.issue-tree-attach-button')) {
-			if (this.file) this.actions.attachParentOf(this.file);
+			if (plain && this.file) this.actions.attachParentOf(this.file);
 			return;
 		}
 		const { path, name } = target?.closest<HTMLElement>('[data-path]')?.dataset ?? {};
@@ -237,8 +239,6 @@ export class TreeView extends ItemView {
 			new Notice(t.missingNote(name));
 			return;
 		}
-		// 中クリックや Mod クリックは、どこを押してもノートを開く（行と同じ）。
-		const plain = paneType === false;
 		if (plain && target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
 		else if (plain && target?.closest('.issue-tree-attach-mark')) this.actions.attachParentOf(file);
 		else void this.app.workspace.getLeaf(paneType).openFile(file);

@@ -87,6 +87,10 @@
 	color: var(--text-faint);
 }
 
+.issue-tree-view .issue-tree-breadcrumb .issue-tree-add-child {
+	margin-inline-start: 0;
+}
+
 .issue-tree-view .issue-tree-branch-self:hover .issue-tree-add-child {
 	color: var(--text-muted);
 }

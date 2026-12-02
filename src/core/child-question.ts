@@ -50,7 +50,8 @@ function fitQuestion(text: string, suffix: string): string {
 		bytesLeft -= bytes;
 		charsLeft -= chars;
 	}
-	return fitted.replace(/^[\s.]+|[\s.]+$/g, '') || EMPTY_QUESTION;
+	// 末尾の `.md` も落とす（残すと `….md.md` になり、名前からリンクを引くときに拡張子が 1 つ余る）。
+	return fitted.replace(/^[\s.]+|(?:[\s.]|\.md)+$/gi, '') || EMPTY_QUESTION;
 }
 
 /** 貼り付けたタブなどの制御文字も、ファイル名に使えない OS があるので空白にする。 */
