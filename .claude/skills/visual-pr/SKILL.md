@@ -41,7 +41,7 @@ Create or update the pull request for the current task with a concise descriptio
      - Call-tree, call-stack, control-flow, or data-flow changes.
    - Prefer `diff` blocks when showing changes to an existing shape. Show the complete target shape when most of it is new or diff notation would obscure ownership or order.
    - Keep each view focused on what a reviewer needs. Omit categories that did not change.
-   - Header: the Linear issue link (the issue ID is in the branch name; open it with the Linear connector or `gh pr view --json headRefName`) and, when relevant, the `docs/product-plan.md` section. Omit the header only when there is no linked issue.
+   - Header: the Linear issue link (the issue ID is in the branch name; open it with the Linear connector or `gh pr view --json headRefName`) and, when relevant, the `docs/requirements.md` section (acceptance criteria) or the `docs/architecture.md` section (shapes). Omit the header only when there is no linked issue.
 
 5. Save and publish the description:
    - Save to `artifacts/pr/{number}-description.md` (`artifacts/` is gitignored).

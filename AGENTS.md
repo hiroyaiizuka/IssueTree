@@ -6,7 +6,7 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 
 ## 正本の置き場
 
-- 何を作るか・受入条件：`docs/product-plan.md`
+- 何を作るか・受入条件：`docs/requirements.md`（地図は `docs/product-plan.md`、決めた経緯は `docs/decisions/`）
 - 設計判断：`docs/architecture.md`
 - 検証の手順と E2E ケース：`docs/harness.md`
 - チケットと PR の進め方：`docs/linear-workflow.md`
@@ -53,11 +53,15 @@ AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メ
 
 ## このプラグインで絶対に守ること
 
+- 核は「当たりを回すアウトライナー」（本人決定 2026-11-29）。枝ごとに当たりを置き、確かめ、答え合わせして直す、を回し続けるための機能を先に作る。木を作るだけで終わる機能を、回す仕組みより先に足さない。
+- オーナーの Vault のステータス契約のキー（`status`・`canonical`・`normative`・`type`・`owner`・`visibility`・`effective_from`・`last_reviewed`・`next_review`・`approved_by`・`tags`）を IssueTree の意味で使わない。`type` だけは、IssueTree の印として `issue-tree`・`issue-tree-proposal` の値を読む（ほかの値のノートは読まない）。既にあるノートでは、どの契約のキーも書き換えない。例外の推奨（新しく作るノートの `type` と契約の既定値、取り込みで `type` の無いノートに足す `type: issue-tree`）は本人の確認待ち（`docs/requirements.md` の未確認 20・25・33）で、決まるまで書く実装を main に入れない。枝の状態のキーは推奨 `verdict`（本人の確認待ち。`docs/architecture.md` の「当たりのキー」）。
+- AI に既にあるノートを書かせない。AI は新しいノートを書くだけで、木と枝の中身に入れるのは、人が確かめて採用したときだけ。AI の出す物の形（推奨は提案ノート。`docs/architecture.md` の「提案ノート」）は本人の確認待ち（`docs/requirements.md` の未確認 25）。
+
 - Markdown ノートが唯一の正本（本人決定）。木の構造も Markdown の中に持ち、独自の DB や隠しファイルに正本を置かない。
-- 木をどこに持つかはオーナーの確認待ち（推奨は Longform の `Index.md`）。確認が取れるまで、索引や枝ノートに書く実装を main に入れない。決まったら `docs/architecture.md` に本人決定として書き、この行を直す。
-- 利用者の既存のノートと索引を壊さない。書き戻しの約束（知らないキーと順序を残す・ノートを先に作る・索引に書くのは IssueTree だけ）は `docs/architecture.md` が正本。
+- Longform 互換は持たない（本人決定）。木の持ち方は `docs/architecture.md` の「木の持ち方」が正本（親リンク方式。キーは `parent`・`order`・`root`。2026-11-28 の本人決定、開発マスター経由）。本人の確認待ちのキー（`focus`・当たりのキー・提案ノートの形・新しいノートに書く契約の既定値）は、決まるまで読む・書く実装を main に入れない。
+- 利用者の既存のノートを壊さない。書き戻しの約束（触るキーだけを変え、知らないキーと順序と本文を残す）は `docs/architecture.md` が正本。Longform の索引（`Index.md`）には、取り込みのときも書かない。
 - 閲覧・表示だけの操作で、ファイルを書き換えない。
-- 枝ノートの frontmatter のキー・設定キー・コマンド ID を勝手に増やさない。増やすときは `docs/product-plan.md` で決め、本人に確かめてから。
-- ネットワーク通信・API キー・費用：MVP はプラグイン自身は通信せず、API キーも持たない。手元の `claude` を起動する機能は、起動のたびに何を渡しどこに書くかを見せて押してもらう（明示の opt-in）。B の `claude` には Web の読み取り（WebSearch・WebFetch）を許す（本人決定 2026-11-28。Vault の中身が外に出うる危険は本人が受け入れた）。許すのは読み取りだけで、`mcp__*`・`Bash` は禁じる。LLM の API を直接呼ぶ機能は、設定で opt-in、鍵は設定に置きログやノートに書かない、費用の目安を見せる。細かい仕様は `docs/product-plan.md`。
+- 枝ノートの frontmatter のキー・設定キー・コマンド ID を勝手に増やさない。増やすときは `docs/requirements.md` で決め、本人に確かめてから。
+- ネットワーク通信・API キー・費用：MVP はプラグイン自身は通信せず、API キーも持たない。手元の `claude` を起動する機能は、起動のたびに何を渡しどこに書くかを見せて押してもらう（明示の opt-in）。B の `claude` には Web の読み取り（WebSearch・WebFetch）を許す（本人決定 2026-11-28。Vault の中身が外に出うる危険は本人が受け入れた）。許すのは読み取りだけで、`mcp__*`・`Bash` は禁じる。LLM の API を直接呼ぶ機能は、設定で opt-in、鍵は設定に置きログやノートに書かない、費用の目安を見せる。細かい仕様は `docs/architecture.md` の「Claude Code に頼む（B）の仕様」。
 - `isDesktopOnly` は `false`。Node を使う機能（`child_process` など）は `Platform.isDesktopApp` の分岐の中だけで登録し、`require` もその中で呼ぶ。モバイルでは隠す。
 - オーナーの Obsidian（CLI のソケット `~/.obsidian-cli.sock`・画面・Vault・設定）に触れない。手元で実機を起動するのは専用 HOME と専用 user-data-dir だけで、既定では手元で起動せず CI で確かめる（`e2e/obsidian/launch-plan.ts` が拒否する）。
