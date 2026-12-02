@@ -67,11 +67,6 @@ export function countFocused(nodes: readonly IssueTreeNode[], isFocused: (path: 
 	return nodes.reduce((count, node) => count + (isFocused(node.path) ? 1 : 0) + countFocused(node.children, isFocused), 0);
 }
 
-/** nodes とその子孫のパス（上から順）。 */
-export function pathsIn(nodes: readonly IssueTreeNode[]): string[] {
-	return nodes.flatMap((node) => [node.path, ...pathsIn(node.children)]);
-}
-
 /** 木の全体で振った枝の番号（`1`・`1.2` …）。絞り込んでも、木の全体の番号のまま出す。 */
 export function branchNumbers(nodes: readonly IssueTreeNode[], prefix = '', numbers = new Map<string, string>()): Map<string, string> {
 	nodes.forEach((node, i) => {

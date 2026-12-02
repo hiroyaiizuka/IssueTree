@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueTree, IssueTreeNode } from '../src/core/issue-tree';
-import { branchNumbers, countFocused, filterTree, keepFocused, NO_FILTER, pathsIn, subtreeOf } from '../src/core/tree-filter';
+import { visibleRows } from '../src/core/outline';
+import { branchNumbers, countFocused, filterTree, keepFocused, NO_FILTER, subtreeOf } from '../src/core/tree-filter';
 
 const node = (path: string, children: IssueTreeNode[] = []): IssueTreeNode => ({ name: path, path, children });
 
@@ -47,7 +48,7 @@ describe('keepFocused', () => {
 
 	it('does not change the tree it filters', () => {
 		keepFocused(tree.roots, starred('a1x'));
-		expect(pathsIn(tree.roots)).toEqual(['A', 'a1', 'a1x', 'a2', 'B', 'b1', 'C']);
+		expect(visibleRows(tree.roots, new Set())).toEqual(['A', 'a1', 'a1x', 'a2', 'B', 'b1', 'C']);
 	});
 });
 

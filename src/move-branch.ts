@@ -9,7 +9,6 @@ import {
 	MoveHistory,
 	type MoveRecord,
 	type NoteChange,
-	type PanelRecord,
 	type PlacementKeys,
 	placementKeys,
 	recordSubject,
@@ -69,7 +68,7 @@ export function toggleFocusCheck(app: App, mover: BranchMover): (checking: boole
  * 終わってから、書いたばかりの値を重ねた木で次を決める（RecentChildWrites）ので、`order` が重ならない。
  */
 export class BranchMover {
-	private readonly history = new MoveHistory<PanelRecord>();
+	private readonly history = new MoveHistory();
 	private queue: Promise<unknown> = Promise.resolve();
 	private checking: ParentLinkForest | null = null;
 
@@ -94,8 +93,9 @@ export class BranchMover {
 		return this.checking;
 	}
 
-	canMove(path: string, kind: MoveKind): boolean {
-		return planMove(this.checkingForest(), path, kind) !== null;
+	canMove(path: string, kind: MoveKind, scopeFor?: (forest: ParentLinkForest) => MoveScope | undefined): boolean {
+		const forest = this.checkingForest();
+		return planMove(forest, path, kind, scopeFor?.(forest)) !== null;
 	}
 
 	/** 木の枝（根でなく、親をたどって根に着く）か。★を付け外しできるのはこれだけ。 */
@@ -173,13 +173,16 @@ export class BranchMover {
 		if (!file || this.readForest().forest.place(path)?.kind !== 'branch') return false;
 		let record = null as FocusRecord | null;
 		try {
+			let pending = null as FocusRecord | null;
 			await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 				if (!isBranchNote(frontmatter)) return;
 				const before: unknown = frontmatter.focus;
 				const after = toggledFocus(before);
 				applyFocus(frontmatter, after);
-				record = { kind: 'focus', path, before, after };
+				pending = { kind: 'focus', path, before, after };
 			});
+			// 書けてから覚える（コールバックはファイルに書く前に走る）。
+			record = pending;
 		} catch (error) {
 			console.error(`IssueTree: could not write focus of ${path}`, error);
 		}
@@ -223,11 +226,13 @@ export class BranchMover {
 		}
 		let written = false;
 		try {
+			let applied = false;
 			await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 				if (!isBranchNote(frontmatter) || !sameValue(frontmatter.focus, expected)) return;
 				applyFocus(frontmatter, write);
-				written = true;
+				applied = true;
 			});
+			written = applied;
 		} catch (error) {
 			console.error(`IssueTree: could not write focus of ${record.path}`, error);
 		}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyFocus, type FocusRecord, focusReversal, isFocusedValue, toggledFocus } from '../src/core/focus';
-import { MoveHistory, type PanelRecord, recordSubject } from '../src/core/move-history';
+import { MoveHistory, recordSubject } from '../src/core/move-history';
 
 describe('toggledFocus', () => {
 	it('removes the key from a starred branch and writes true otherwise', () => {
@@ -36,7 +36,7 @@ describe('focusReversal', () => {
 	});
 
 	it('shares the history with moves, undoing the latest first', () => {
-		const history = new MoveHistory<PanelRecord>();
+		const history = new MoveHistory();
 		history.push({ kind: 'move', moved: 'B.md', changes: [] });
 		history.push(record);
 		expect(history.nextUndo()).toBe(record);

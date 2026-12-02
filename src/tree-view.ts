@@ -23,7 +23,7 @@ import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import { isRecord, type LongformIndex } from './core/longform-index';
 import { ancestorsOf, nextRow, outlineRows, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
-import { branchNumbers, countFocused, type FilteredTree, filterTree, NO_FILTER, pathsIn, type TreeFilter } from './core/tree-filter';
+import { branchNumbers, countFocused, type FilteredTree, filterTree, NO_FILTER, type TreeFilter } from './core/tree-filter';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
 import { BranchDrag } from './tree-drag';
@@ -36,8 +36,8 @@ type PanelState
 	= | { kind: 'no-file' }
 		/** importable は Longform の索引そのものか、その scenes に載っているとき。 */
 		| { kind: 'no-tree'; importable: boolean }
-		/** 根のノートを開いていれば trail は空。view は絞り込んで出す枝。 */
-		| { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[]; view: FilteredTree }
+		/** 根のノートを開いていれば trail は空。view は絞り込んで出す枝、focusedOnly は「選んだ枝だけ」か（同じ枝でもボタンが変わる）。 */
+		| { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[]; view: FilteredTree; focusedOnly: boolean }
 		/** 親の無い枝。importable は Longform の索引の scenes に載っているとき。 */
 		| { kind: 'orphan'; reason: OrphanReason; node: IssueTreeNode; importable: boolean };
 
@@ -91,6 +91,8 @@ export class TreeView extends ItemView {
 	private filter: TreeFilter = NO_FILTER;
 	/** 描いている木の枝のパス（絞り込みで隠れた枝も含む）。取り消しはこの中の手だけ。 */
 	private treePaths = new Set<string>();
+	/** 描いたときに★だった木の枝。「選んだ枝だけ」で、★が変わったノートのときだけ描き直す。 */
+	private drawnFocus = new Set<string>();
 	/** 見出しの★の数と、数える範囲（木の全体か部分木。★で絞る前）。★が外から変わったら数え直す。 */
 	private focusCount: { el: HTMLElement; scope: IssueTreeNode[] } | null = null;
 	/** 今の行を描いた木。ドラッグの印は描いた行と同じこの木で決める（組み直しを待つ間も。木が変われば描き直してやめる）。 */
@@ -135,13 +137,16 @@ export class TreeView extends ItemView {
 				return run() === false;
 			});
 		}
-		// Space で選んだ枝の★を付け外しする。キーの名前の扱いが版で揺れないよう、どのキーでも受けて event.key で見分ける。
+		// Space で選んだ枝の★を付け外しする。Obsidian が Space を ' ' と 'Space' のどちらの名前で照らすかは版で揺れうるので両方に
+		// 登録する（先に当たった方が受けて false を返し、もう一方には届かない）。押し続けた繰り返しは受けない（書き込みが続くので）。
 		// 木の枝を選んでいないときは、ふだんどおり（スクロール）にする。
-		this.scope.register([], null, (event) => {
-			if (event.key !== ' ' || onControl(event) || this.selectedBranch() === null) return true;
-			void this.toggleSelectedFocus();
-			return false;
-		});
+		for (const key of [' ', 'Space']) {
+			this.scope.register([], key, (event) => {
+				if (onControl(event) || this.selectedBranch() === null) return true;
+				if (!event.repeat) void this.toggleSelectedFocus();
+				return false;
+			});
+		}
 	}
 
 	getViewType(): string {
@@ -196,7 +201,7 @@ export class TreeView extends ItemView {
 		const path = this.selectedBranch();
 		if (path === null) return false;
 		// 外の変更で組み直しを待っている間も、コマンドを落とさない（組み直しは refresh に任せ、this.forest は変えない）。
-		if (!this.forest) return this.mover.canMove(path, kind);
+		if (!this.forest) return this.mover.canMove(path, kind, (forest) => this.moveScope(forest, path));
 		return planMove(this.forest, path, kind, this.moveScope(this.forest, path)) !== null;
 	}
 
@@ -209,7 +214,7 @@ export class TreeView extends ItemView {
 		const place = forest.place(path);
 		if (place?.kind !== 'branch') return undefined;
 		const view = filterTree(place.tree, this.filter, this.isFocused);
-		return { rootPath: view.rootPath, visible: new Set(pathsIn(view.nodes)) };
+		return { rootPath: view.rootPath, visible: new Set(visibleRows(view.nodes, new Set())) };
 	}
 
 	/** metadata cache で★（`focus: true`）の枝か。 */
@@ -255,8 +260,8 @@ export class TreeView extends ItemView {
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
 			if (treeSignature(cache) !== (this.signatures.get(file.path) ?? null)) this.rebuild();
-			// 「選んだ枝だけ」では★が変わると残す枝が変わる（同じなら描き直さない）。
-			else if (this.filter.focusedOnly && this.treePaths.has(file.path)) this.refresh();
+			// 「選んだ枝だけ」では★が変わると残す枝が変わる。本文を打つだけなら描き直さない。
+			else if (this.filter.focusedOnly && this.treePaths.has(file.path) && this.isFocused(file.path) !== this.drawnFocus.has(file.path)) this.refresh();
 			// 当たりのキーだけが変わったときは、木を組み直さずにその 1 枚の行だけ描き直す。
 			this.hitRows.get(file.path)?.(today());
 			if (this.treePaths.has(file.path)) this.showFocusCount();
@@ -338,6 +343,7 @@ export class TreeView extends ItemView {
 					tree: place.tree,
 					trail: place.kind === 'branch' ? place.trail : [],
 					view: filterTree(place.tree, this.filter, this.isFocused),
+					focusedOnly: this.filter.focusedOnly,
 				};
 			case 'orphan': return {
 				kind: 'orphan',
@@ -357,6 +363,7 @@ export class TreeView extends ItemView {
 		this.rows.clear();
 		this.shown = [];
 		this.treePaths = new Set();
+		this.drawnFocus = new Set();
 		this.focusCount = null;
 		this.movable = state.kind === 'tree';
 		this.rootPath = state.kind === 'tree' ? state.view.rootPath : null;
@@ -378,7 +385,8 @@ export class TreeView extends ItemView {
 	}
 
 	private renderTree(tree: IssueTree, trail: IssueTreeNode[], view: FilteredTree): void {
-		this.treePaths = new Set(pathsIn(tree.roots));
+		this.treePaths = new Set(visibleRows(tree.roots, new Set()));
+		this.drawnFocus = new Set([...this.treePaths].filter(this.isFocused));
 		const subtree = view.trail[view.trail.length - 1];
 		this.renderFilterBar(subtree ? subtree.children : tree.roots, subtree !== undefined);
 		const crumbs = this.contentEl.createDiv({ cls: 'issue-tree-breadcrumb' });
@@ -452,7 +460,7 @@ export class TreeView extends ItemView {
 		if (canAttachParent({ kind: 'orphan', reason, node })) box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
 		if (importable) this.renderImportHint(box);
 		// 親の無い枝は木に入っていないので、子を足す「＋」も★の受け皿も出さず、絞り込まない。
-		this.treePaths = new Set(pathsIn([node]));
+		this.treePaths = new Set(visibleRows([node], new Set()));
 		this.renderBranches([node], node, false, branchNumbers([node]), new Set());
 	}
 
@@ -551,7 +559,7 @@ export class TreeView extends ItemView {
 		if (this.selected === null || !this.rows.has(this.selected)) return;
 		const file = this.app.vault.getFileByPath(this.selected);
 		if (!file) {
-			new Notice(t.missingNote(this.rows.get(this.selected)?.querySelector<HTMLElement>('[data-name]')?.dataset.name ?? this.selected));
+			new Notice(t.missingNote(noteNameOf(this.rows.get(this.selected), this.selected)));
 			return;
 		}
 		void this.app.workspace.getLeaf(false).openFile(file);
@@ -628,7 +636,11 @@ export class TreeView extends ItemView {
 	private async undo(direction: 'undo' | 'redo'): Promise<void> {
 		this.drag.cancel();
 		const path = await this.mover.undo(direction, (moved) => this.treePaths.has(moved));
-		if (path !== null) this.showMoved(path);
+		if (path === null) return;
+		// 絞り込みで隠れた枝の手を取り消したときは、選んでいる枝をそのままにする。
+		const kept = this.selected;
+		this.showMoved(path);
+		if (!this.rows.has(path) && kept !== null && this.rows.has(kept)) this.select(kept);
 	}
 
 	/** 書いたばかりの値を重ねた木で、待たずに描き直す（cache が追いつくのを待たない）。 */

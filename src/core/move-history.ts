@@ -70,35 +70,35 @@ export function recordSubject(record: PanelRecord): string {
 }
 
 /** 直前の手から最大 limit 手を覚える。新しく手を打つと、やり直しの手は捨てる。 */
-export class MoveHistory<T = PanelRecord> {
-	private readonly done: T[] = [];
-	private undone: T[] = [];
+export class MoveHistory {
+	private readonly done: PanelRecord[] = [];
+	private undone: PanelRecord[] = [];
 
 	constructor(private readonly limit = 20) {}
 
-	push(record: T): void {
+	push(record: PanelRecord): void {
 		this.done.push(record);
 		if (this.done.length > this.limit) this.done.shift();
 		this.undone = [];
 	}
 
 	/** 次に取り消す手（取り消せたら undid を呼ぶ）。 */
-	nextUndo(): T | null {
+	nextUndo(): PanelRecord | null {
 		return this.done[this.done.length - 1] ?? null;
 	}
 
-	undid(record: T): void {
+	undid(record: PanelRecord): void {
 		if (this.done[this.done.length - 1] !== record) return;
 		this.done.pop();
 		this.undone.push(record);
 	}
 
 	/** 次にやり直す手（やり直せたら redid を呼ぶ）。 */
-	nextRedo(): T | null {
+	nextRedo(): PanelRecord | null {
 		return this.undone[this.undone.length - 1] ?? null;
 	}
 
-	redid(record: T): void {
+	redid(record: PanelRecord): void {
 		if (this.undone[this.undone.length - 1] !== record) return;
 		this.undone.pop();
 		this.done.push(record);
