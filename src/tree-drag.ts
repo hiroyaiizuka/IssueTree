@@ -9,7 +9,7 @@ import type { OutlineRow } from './core/outline';
 
 /** これだけ動かしたらドラッグを始める（取っ手のクリックと分ける）。 */
 const START_DISTANCE = 4;
-/** 折りたたんだ枝の真ん中にこれだけ止まると開く（ミリ秒）。 */
+/** 折りたたんだ枝の真ん中（囲みの出る所）にこれだけ止まると開く（ミリ秒）。 */
 const EXPAND_AFTER = 600;
 /** パネルの上端・下端からこの幅に入るとスクロールする。 */
 const EDGE = 32;
@@ -143,7 +143,7 @@ export class BranchDrag {
 		this.session = null;
 		session.listeners.abort();
 		if (session.started) this.swallowClick(session, released);
-		if (session.expandTimer !== null) window.clearTimeout(session.expandTimer);
+		if (session.expandTimer !== null) session.grip.win.clearTimeout(session.expandTimer);
 		if (session.frame !== null) session.grip.win.cancelAnimationFrame(session.frame);
 		if (session.grip.hasPointerCapture(session.pointerId)) session.grip.releasePointerCapture(session.pointerId);
 		if (session.marks) {
@@ -187,7 +187,7 @@ export class BranchDrag {
 			return;
 		}
 		session.started = true;
-		const { doc, win } = session.grip;
+		const { doc } = session.grip;
 		const name = this.host.rows.get(session.path)?.querySelector<HTMLElement>('[data-name]')?.dataset.name ?? '';
 		session.marks = {
 			list,
@@ -198,11 +198,6 @@ export class BranchDrag {
 		this.host.rows.get(session.path)?.addClass('issue-tree-drag-source');
 		this.host.scroller.addClass('issue-tree-dragging');
 		doc.body.addClass('issue-tree-dragging');
-		const scroll = () => {
-			session.frame = win.requestAnimationFrame(scroll);
-			if (this.scrollNearEdge(session)) this.update(session);
-		};
-		session.frame = win.requestAnimationFrame(scroll);
 	}
 
 	/** ポインタの位置から落とす先を決め直し、印を動かす。先に位置を読んでから書く（書いてから読むと、そのたびに組版が走る）。 */
@@ -214,7 +209,8 @@ export class BranchDrag {
 			? dropAt(session.rows, session.rootPath, session.path, {
 					over: over.path,
 					zone: over.zone,
-					depth: session.depth + Math.round((session.at.x - session.start.x) / session.indent),
+					// 1 段分（インデントの幅）ずらすごとに段を変える。少しのぶれでは変えない。
+					depth: session.depth + Math.trunc((session.at.x - session.start.x) / session.indent),
 				})
 			: null;
 		const spot = found && this.host.canDrop(session.path, found.target) ? found.spot : null;
@@ -232,20 +228,33 @@ export class BranchDrag {
 		} else if (spot?.kind === 'into' && position) {
 			marks.box.setCssProps(position);
 		}
-		this.waitToExpand(session, over);
+		this.waitToExpand(session, over?.zone === 'into' && spot?.kind === 'into' && spot.path === over.path ? over.path : null);
+		this.keepScrolling(session);
 	}
 
 	/** ポインタが乗っている行と、行の中の所。パネルの外・先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
 	private rowAt(rows: readonly OutlineRow[], at: Pointer): Over | null {
 		const bounds = this.host.scroller.getBoundingClientRect();
 		if (at.x < bounds.left || at.x > bounds.right || at.y < bounds.top || at.y > bounds.bottom) return null;
-		let found: Over | null = null;
-		for (const row of rows) {
-			const rect = this.selfOf(row.path)?.getBoundingClientRect();
-			if (!rect || rect.top > at.y) break;
-			found = { path: row.path, zone: rowZone(rect.height > 0 ? Math.min(1, (at.y - rect.top) / rect.height) : 1) };
+		// 行は上から順に並ぶので、上端がポインタより上にある最後の行を二分探索で探す。
+		let low = 0;
+		let high = rows.length - 1;
+		let found: { path: string; rect: DOMRect } | null = null;
+		while (low <= high) {
+			const middle = (low + high) >> 1;
+			const row = rows[middle];
+			const rect = row && this.selfOf(row.path)?.getBoundingClientRect();
+			if (!row || !rect) return null;
+			if (rect.top <= at.y) {
+				found = { path: row.path, rect };
+				low = middle + 1;
+			} else {
+				high = middle - 1;
+			}
 		}
-		return found;
+		if (!found) return null;
+		const { rect } = found;
+		return { path: found.path, zone: rowZone(rect.height > 0 ? Math.min(1, (at.y - rect.top) / rect.height) : 1) };
 	}
 
 	/** 印を置く位置（list からの px。CSS の変数で渡す）。 */
@@ -269,16 +278,16 @@ export class BranchDrag {
 		return { '--issue-tree-drop-top': `${top - origin.top}px`, '--issue-tree-drop-left': `${left}px` };
 	}
 
-	/** 折りたたんだ枝の真ん中（その枝の子にする所）に EXPAND_AFTER 止まったら開き、開いた行で落とす先を決め直す。 */
-	private waitToExpand(session: Session, over: Over | null): void {
-		const row = over?.zone === 'into' && over.path !== session.path ? session.rows.find((r) => r.path === over.path) : undefined;
-		const path = row?.folded ? row.path : null;
+	/** 折りたたんだ枝の真ん中に囲みを出したまま EXPAND_AFTER 止まったら開き、開いた行で落とす先を決め直す。boxed は囲んでいる行。 */
+	private waitToExpand(session: Session, boxed: string | null): void {
+		const path = boxed !== null && session.rows.find((r) => r.path === boxed)?.folded ? boxed : null;
 		if (path === session.hovering) return;
 		session.hovering = path;
-		if (session.expandTimer !== null) window.clearTimeout(session.expandTimer);
+		const { win } = session.grip;
+		if (session.expandTimer !== null) win.clearTimeout(session.expandTimer);
 		session.expandTimer = path === null
 			? null
-			: window.setTimeout(() => {
+			: win.setTimeout(() => {
 					session.expandTimer = null;
 					if (this.session !== session) return;
 					this.host.expand(path);
@@ -288,19 +297,28 @@ export class BranchDrag {
 				}, EXPAND_AFTER);
 	}
 
-	/** ポインタがパネルの上端・下端の近くにあればスクロールする。スクロールしたら true。 */
-	private scrollNearEdge(session: Session): boolean {
-		const { scroller } = this.host;
-		const bounds = scroller.getBoundingClientRect();
+	/** ポインタがパネルの上端・下端の近くにある間だけ、フレームごとにスクロールして落とす先を決め直す。 */
+	private keepScrolling(session: Session): void {
+		if (session.frame !== null || this.edgeStep(session) === 0) return;
+		session.frame = session.grip.win.requestAnimationFrame(() => {
+			session.frame = null;
+			if (this.session !== session) return;
+			const { scroller } = this.host;
+			const before = scroller.scrollTop;
+			scroller.scrollTop = before + this.edgeStep(session);
+			// 端まで来て動かなければ止まる（次にポインタが動いたら、また確かめる）。
+			if (scroller.scrollTop !== before) this.update(session);
+		});
+	}
+
+	/** 1 フレームでスクロールする量。端の近くでなければ 0。 */
+	private edgeStep(session: Session): number {
+		const bounds = this.host.scroller.getBoundingClientRect();
 		const { x, y } = session.at;
-		if (x < bounds.left || x > bounds.right) return false;
-		let step = 0;
-		if (y < bounds.top + EDGE) step = -MAX_SCROLL * Math.min(1, (bounds.top + EDGE - y) / EDGE);
-		else if (y > bounds.bottom - EDGE) step = MAX_SCROLL * Math.min(1, (y - (bounds.bottom - EDGE)) / EDGE);
-		if (step === 0) return false;
-		const before = scroller.scrollTop;
-		scroller.scrollTop = before + step;
-		return scroller.scrollTop !== before;
+		if (x < bounds.left || x > bounds.right) return 0;
+		if (y < bounds.top + EDGE) return -MAX_SCROLL * Math.min(1, (bounds.top + EDGE - y) / EDGE);
+		if (y > bounds.bottom - EDGE) return MAX_SCROLL * Math.min(1, (y - (bounds.bottom - EDGE)) / EDGE);
+		return 0;
 	}
 
 	/**
@@ -348,7 +366,7 @@ export class BranchDrag {
 			const parent = this.selfOf(row.parentPath)?.getBoundingClientRect();
 			if (own && parent && own.left > parent.left) return own.left - parent.left;
 		}
-		const step = parseFloat(getComputedStyle(this.host.scroller).getPropertyValue('--size-4-2'));
+		const step = parseFloat(this.host.scroller.win.getComputedStyle(this.host.scroller).getPropertyValue('--size-4-2'));
 		return Number.isFinite(step) && step > 0 ? step * 2 + 1 : 17;
 	}
 }

@@ -84,7 +84,7 @@ export class TreeView extends ItemView {
 	private revealing: string | null = null;
 	/** 描いている木の根のパス（親の無い枝を描いているときは null）。 */
 	private rootPath: string | null = null;
-	/** 今の行を描いた木。組み直しを待つ間（this.forest が null）も、ドラッグの印はこの木で決める（木が変われば描き直してやめる）。 */
+	/** 今の行を描いた木。組み直しを待つ間（this.forest が null）も、コマンドとドラッグの印はこの木で決める（木が変われば描き直す）。 */
 	private drawnForest: ParentLinkForest | null = null;
 	private readonly drag = new BranchDrag({
 		scroller: this.contentEl,
@@ -165,14 +165,15 @@ export class TreeView extends ItemView {
 	canMoveSelected(kind: MoveKind): boolean {
 		const path = this.selectedBranch();
 		if (path === null) return false;
-		// 外の変更で組み直しを待っている間も、コマンドを落とさない（組み直しは refresh に任せ、this.forest は変えない）。
-		return this.forest ? planMove(this.forest, path, kind) !== null : this.mover.canMove(path, kind);
+		// 外の変更で組み直しを待っている間も、選んでいる行を描いた木で決め、コマンドを落とさない（組み直しは refresh に任せる）。
+		return this.drawnForest ? planMove(this.drawnForest, path, kind) !== null : this.mover.canMove(path, kind);
 	}
 
 	async onOpen(): Promise<void> {
 		const { workspace, metadataCache, vault } = this.app;
 		this.contentEl.addClass('issue-tree-view');
 		this.register(this.mover.onWritesExpire(() => this.rebuild()));
+		this.register(() => this.drag.dispose());
 		this.registerDomEvent(this.contentEl, 'click', (event) => this.onClick(event, Keymap.isModEvent(event)));
 		this.registerDomEvent(this.contentEl, 'pointerdown', (event) => {
 			const grip = event.target instanceof Element ? event.target.closest<HTMLElement>('.issue-tree-grip') : null;
@@ -227,7 +228,6 @@ export class TreeView extends ItemView {
 
 	async onClose(): Promise<void> {
 		this.refreshSoon.cancel();
-		this.drag.dispose();
 	}
 
 	/** 添付のファイルは木のリンクの解け方を変えないので、組み直さない。フォルダは中のノートごと動くので組み直す。 */
