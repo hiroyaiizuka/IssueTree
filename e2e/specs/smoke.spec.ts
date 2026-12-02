@@ -13,6 +13,7 @@ const COMMAND_IDS = [
   "move-branch-down",
   "indent-branch",
   "outdent-branch",
+  "toggle-focus",
 ].map((id) => `${PLUGIN_ID}:${id}`)
 
 test("loads the plugin outside restricted mode", async ({ obsidian }) => {

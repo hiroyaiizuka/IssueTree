@@ -8,7 +8,7 @@ import { activeFile, crumbs, offered, openTree, panel, runCommand } from "../obs
 // The star (focus: true) and the "starred only" / "under this branch only" filters (LEV-440), on
 // e2e/fixtures/vault/週末の勉強会/:
 // 1 枝A 集める (order 10) > 1.1 問い - いつ出すか (10), 1.2 問い - 誰に届けるか (20)
-// 2 枝B 続ける (order 20) > 2.1 問い - 10回目に来るか, 2.2 問い - 2回目に来るか > 2.2.1 問い - 声をかけるか
+// 2 枝B 続ける (order 20) > 2.1 問い - 2回目に来るか > 2.1.1 問い - 声をかけるか; 2.2 問い - 10回目に来るか (names in natural order)
 // 3 資料 メモ (no order)
 test.use({ language: "ja" })
 
@@ -57,9 +57,9 @@ const WHOLE = [
   r(1, "1.1", "問い - いつ出すか"),
   r(1, "1.2", "問い - 誰に届けるか"),
   r(0, "2", "枝B 続ける"),
-  r(1, "2.1", "問い - 10回目に来るか"),
-  r(1, "2.2", "問い - 2回目に来るか"),
-  r(2, "2.2.1", "問い - 声をかけるか"),
+  r(1, "2.1", "問い - 2回目に来るか"),
+  r(2, "2.1.1", "問い - 声をかけるか"),
+  r(1, "2.2", "問い - 10回目に来るか"),
   r(0, "3", "資料 メモ"),
 ]
 const starred = (rows: Row[], names: string[]) => rows.map((row) => (names.includes(row.name) ? { ...row, star: true } : row))
@@ -92,16 +92,21 @@ async function chooseInPanel(page: Page, name: string): Promise<void> {
 /** The frontmatter with focus: true added as its last key. */
 const withFocus = (content: string) => content.replace(/\n---\n/, "\nfocus: true\n---\n")
 
-/** Waits long enough for a stray write to land, then checks that only the named notes changed. */
-async function expectOnlyWritten(page: Page, vaultDir: string, before: ReturnType<typeof snapshotNotes>, written: string[]): Promise<void> {
+/** Waits long enough for a stray write to land, then checks that no note but the named ones was written (mtime and content). */
+async function expectOthersUntouched(page: Page, vaultDir: string, before: ReturnType<typeof snapshotNotes>, written: string[]): Promise<void> {
   await page.waitForTimeout(1_500)
   const after = snapshotNotes(vaultDir)
   expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort())
   const writtenFiles = written.map((name) => path.join(TREE, `${name}.md`))
   for (const [file, state] of Object.entries(after)) {
-    if (writtenFiles.includes(file)) expect(state.content, `${file} is written`).not.toBe(before[file]?.content)
-    else expect(state, `${file} is untouched`).toEqual(before[file])
+    if (!writtenFiles.includes(file)) expect(state, `${file} is untouched`).toEqual(before[file])
   }
+}
+
+/** Closes the notices, which sit over the top of the right sidebar where the filter buttons are. */
+async function dismissNotices(page: Page): Promise<void> {
+  for (const notice of await page.locator(".notice").all()) await notice.click().catch(() => undefined)
+  await expect(page.locator(".notice")).toHaveCount(0)
 }
 
 test("the toggle-focus command writes focus: true as the last key and removes the key again, leaving everything else", async ({ obsidian }) => {
@@ -116,13 +121,13 @@ test("the toggle-focus command writes focus: true as the last key and removes th
   await openNote(page, note("問い - 誰に届けるか"))
   await runCommand(page, "toggle-focus")
   await expect.poll(() => read(vaultDir, "問い - 誰に届けるか")).toBe(withFocus(original))
-  await expectOnlyWritten(page, vaultDir, before, ["問い - 誰に届けるか"])
+  await expectOthersUntouched(page, vaultDir, before, ["問い - 誰に届けるか"])
 
   // The second time removes the key: no focus: false is left behind.
   await runCommand(page, "toggle-focus")
   await expect.poll(() => read(vaultDir, "問い - 誰に届けるか")).toBe(original)
   expect(read(vaultDir, "問い - 誰に届けるか")).not.toContain("focus")
-  await expectOnlyWritten(page, vaultDir, before, [])
+  await expectOthersUntouched(page, vaultDir, before, ["問い - 誰に届けるか"])
 
   // A string "true" is not a star: the command makes it the boolean.
   await setKeys(page, note("問い - 誰に届けるか"), { focus: "true" })
@@ -152,7 +157,7 @@ test("the root, a branch without a parent and a note outside the tree get no sta
   // Space with nothing to star writes nothing.
   await openTree(page)
   await page.keyboard.press("Space")
-  await expectOnlyWritten(page, vaultDir, before, [])
+  await expectOthersUntouched(page, vaultDir, before, [])
 })
 
 test("clicking the faint star on a row stars the branch and clicking the star removes it, without opening the note", async ({ obsidian }) => {
@@ -197,7 +202,7 @@ test("Space stars the chosen branch, and undo and redo in the panel take the sta
   await expect(page.locator(".notice", { hasText: "「資料 メモ」の★の付け外しをやり直しました。" }).first()).toBeVisible()
   await page.keyboard.press("Space")
   await expect.poll(() => read(vaultDir, "資料 メモ")).toBe(original)
-  await expectOnlyWritten(page, vaultDir, before, [])
+  await expectOthersUntouched(page, vaultDir, before, ["資料 メモ"])
 
   // Undo stops without writing when the star was changed from outside after it was set.
   await page.keyboard.press("Space")
@@ -208,7 +213,7 @@ test("Space stars the chosen branch, and undo and redo in the panel take the sta
   await openTree(page)
   await page.keyboard.press("ControlOrMeta+z")
   await expect(page.locator(".notice", { hasText: "「資料 メモ」の★が付け外しの後に書き換わったので、何も書きませんでした。" })).toBeVisible()
-  await expectOnlyWritten(page, vaultDir, changed, [])
+  await expectOthersUntouched(page, vaultDir, changed, [])
 })
 
 test("starred only keeps the starred branches with their ancestors dimmed, leaves out what is under a star, and keeps the tree's numbers", async ({ obsidian }) => {
@@ -226,8 +231,8 @@ test("starred only keeps the starred branches with their ancestors dimmed, leave
   await expect.poll(() => rows(page)).toEqual([
     r(0, "1", "枝A 集める", { star: true }),
     r(0, "2", "枝B 続ける", { dimmed: true }),
-    r(1, "2.2", "問い - 2回目に来るか", { dimmed: true }),
-    r(2, "2.2.1", "問い - 声をかけるか", { star: true }),
+    r(1, "2.1", "問い - 2回目に来るか", { dimmed: true }),
+    r(2, "2.1.1", "問い - 声をかけるか", { star: true }),
   ])
   // The ancestors are drawn fainter than the starred branches.
   const opacity = (name: string) => row(page, name).locator(".issue-tree-body").evaluate((el) => Number(getComputedStyle(el).opacity))
@@ -241,7 +246,7 @@ test("starred only keeps the starred branches with their ancestors dimmed, leave
   await filterButton(page, "all").click()
   await expect(filterButton(page, "all")).toHaveCount(0)
   await expect.poll(() => rows(page)).toHaveLength(WHOLE.length)
-  await expectOnlyWritten(page, vaultDir, before, [])
+  await expectOthersUntouched(page, vaultDir, before, [])
 
   // With no star left, starred only says how to choose one.
   await filterButton(page, "focused").click()
@@ -249,6 +254,23 @@ test("starred only keeps the starred branches with their ancestors dimmed, leave
   await expect.poll(() => rows(page)).toEqual([])
   await expect(message(page)).toHaveText("★の枝がありません。行の☆を押すと選べます。")
   await expect(count(page)).toHaveText("★ 0")
+})
+
+test("the filter buttons follow a click even when the filtered rows are the same as the whole tree", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  // The other tree has one branch; with it starred, starred only draws the same row as the whole tree.
+  await setKeys(page, "別の木/別の枝.md", { focus: true })
+  await expect.poll(() => fs.readFileSync(path.join(vaultDir, "別の木/別の枝.md"), "utf8")).toContain("focus: true")
+  await openNote(page, "別の木/別の木.md")
+  await openTree(page)
+  await expect.poll(async () => (await rows(page)).map((row) => row.name)).toEqual(["別の枝"])
+
+  await filterButton(page, "focused").click()
+  await expect(filterButton(page, "focused")).toHaveAttribute("aria-pressed", "true")
+  await expect(filterButton(page, "all")).toHaveCount(1)
+  await filterButton(page, "all").click()
+  await expect(filterButton(page, "focused")).toHaveAttribute("aria-pressed", "false")
+  await expect(filterButton(page, "all")).toHaveCount(0)
 })
 
 test("a star changed from outside redraws only that row, and starred only follows it without reopening the panel", async ({ obsidian }) => {
@@ -291,9 +313,9 @@ test("under this branch only shows the branch's descendants, the breadcrumb lead
   await filterButton(page, "subtree").click()
   await expect(filterButton(page, "subtree")).toHaveAttribute("aria-pressed", "true")
   await expect.poll(() => rows(page)).toEqual([
-    r(0, "2.1", "問い - 10回目に来るか"),
-    r(0, "2.2", "問い - 2回目に来るか"),
-    r(1, "2.2.1", "問い - 声をかけるか", { star: true }),
+    r(0, "2.1", "問い - 2回目に来るか"),
+    r(1, "2.1.1", "問い - 声をかけるか", { star: true }),
+    r(0, "2.2", "問い - 10回目に来るか"),
   ])
   await expect.poll(() => crumbs(page)).toEqual([TREE, "枝B 続ける"])
   await expect(count(page)).toHaveText("★ 1")
@@ -301,7 +323,7 @@ test("under this branch only shows the branch's descendants, the breadcrumb lead
   // Right-click a row to go one level further down; the breadcrumb's ancestor takes it back up.
   await row(page, "問い - 2回目に来るか").click({ button: "right" })
   await page.locator(".menu .menu-item", { hasText: "この枝の下だけを出す" }).click()
-  await expect.poll(() => rows(page)).toEqual([r(0, "2.2.1", "問い - 声をかけるか", { star: true })])
+  await expect.poll(() => rows(page)).toEqual([r(0, "2.1.1", "問い - 声をかけるか", { star: true })])
   await expect.poll(() => crumbs(page)).toEqual([TREE, "枝B 続ける", "問い - 2回目に来るか"])
   await panel(page).locator(".issue-tree-crumb", { hasText: "枝B 続ける" }).click()
   await expect.poll(() => crumbs(page)).toEqual([TREE, "枝B 続ける"])
@@ -310,15 +332,15 @@ test("under this branch only shows the branch's descendants, the breadcrumb lead
   // Stacked: the starred branches under 枝B only.
   await filterButton(page, "focused").click()
   await expect.poll(() => rows(page)).toEqual([
-    r(0, "2.2", "問い - 2回目に来るか", { dimmed: true }),
-    r(1, "2.2.1", "問い - 声をかけるか", { star: true }),
+    r(0, "2.1", "問い - 2回目に来るか", { dimmed: true }),
+    r(1, "2.1.1", "問い - 声をかけるか", { star: true }),
   ])
   await filterButton(page, "subtree").click()
   await expect.poll(() => rows(page)).toEqual([
     r(0, "1", "枝A 集める", { star: true }),
     r(0, "2", "枝B 続ける", { dimmed: true }),
-    r(1, "2.2", "問い - 2回目に来るか", { dimmed: true }),
-    r(2, "2.2.1", "問い - 声をかけるか", { star: true }),
+    r(1, "2.1", "問い - 2回目に来るか", { dimmed: true }),
+    r(2, "2.1.1", "問い - 声をかけるか", { star: true }),
   ])
 
   // The root in the breadcrumb goes back to the whole tree; 全部 clears both.
@@ -329,7 +351,7 @@ test("under this branch only shows the branch's descendants, the breadcrumb lead
   await expect.poll(() => crumbs(page)).toEqual([TREE, "枝B 続ける"])
   await filterButton(page, "all").click()
   await expect.poll(() => rows(page)).toEqual(starred(WHOLE, ["枝A 集める", "問い - 声をかけるか"]))
-  await expectOnlyWritten(page, vaultDir, before, [])
+  await expectOthersUntouched(page, vaultDir, before, [])
 })
 
 test("Alt+Down in starred only jumps over a hidden sibling, with order right across the whole tree", async ({ obsidian }) => {
@@ -348,8 +370,9 @@ test("Alt+Down in starred only jumps over a hidden sibling, with order right acr
   await expect.poll(() => read(vaultDir, "資料 メモ")).toContain("order: 20")
   await expect.poll(() => rows(page)).toEqual([r(0, "2", "資料 メモ", { star: true }), r(0, "3", "枝A 集める", { star: true })])
   await expect(selectedRow(page)).toHaveText("枝A 集める")
-  await expectOnlyWritten(page, vaultDir, before, ["枝A 集める", "枝B 続ける", "資料 メモ"])
+  await expectOthersUntouched(page, vaultDir, before, ["枝A 集める", "枝B 続ける", "資料 メモ"])
 
+  await dismissNotices(page)
   await filterButton(page, "focused").click()
   await expect.poll(async () => (await rows(page)).filter((row) => row.depth === 0).map((row) => row.name)).toEqual(["枝B 続ける", "資料 メモ", "枝A 集める"])
 })
@@ -360,7 +383,7 @@ test("the filters are kept in the view state and come back when the view is rest
   await chooseInPanel(page, "枝B 続ける")
   await filterButton(page, "subtree").click()
   await filterButton(page, "focused").click()
-  const filtered = [r(0, "2.2", "問い - 2回目に来るか", { dimmed: true }), r(1, "2.2.1", "問い - 声をかけるか", { star: true })]
+  const filtered = [r(0, "2.1", "問い - 2回目に来るか", { dimmed: true }), r(1, "2.1.1", "問い - 声をかけるか", { star: true })]
   await expect.poll(() => rows(page)).toEqual(filtered)
 
   const viewState = () => page.evaluate((type) => {
