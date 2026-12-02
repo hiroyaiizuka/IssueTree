@@ -260,6 +260,29 @@ test("Esc during a drag, or letting go outside the panel, writes nothing", async
   ])
 })
 
+test("when the browser takes the pointer capture away mid-drag, the drag ends and letting go writes nothing", async ({ obsidian }) => {
+  const { page, vaultDir } = obsidian
+  await showTree(page)
+  const before = snapshotNotes(vaultDir)
+
+  const from = await grab(page, "問い - いつ出すか")
+  await hover(from, "問い - 誰に届けるか", 0.85)
+  await expect(line(page)).toBeVisible()
+  await page.evaluate(() => {
+    const grip = document.querySelector<HTMLElement>(".issue-tree-drag-source .issue-tree-grip")
+    if (!grip) throw new Error("no grip being dragged")
+    for (const id of [1, 2, 3]) if (grip.hasPointerCapture(id)) grip.releasePointerCapture(id)
+  })
+  // The browser tells the page at the next pointer event.
+  await hover(from, "問い - 誰に届けるか", 0.9)
+  await expect(line(page)).toHaveCount(0)
+  await expect(page.locator("body")).not.toHaveClass(/issue-tree-dragging/)
+  await page.mouse.up()
+  await expectOnlyWritten(page, vaultDir, before, [])
+  // Letting go after the drag ended does not open the row under the pointer either.
+  await expect.poll(() => page.evaluate(() => window.app.workspace.getActiveFile()?.path)).toBe(ROOT)
+})
+
 test("a drag and the keys write the same, and undo takes the drag back", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian
   const rich = "問い - 前日に送るか"

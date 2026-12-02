@@ -47,8 +47,6 @@ interface Session {
 	indent: number;
 	/** 右から左に書く言語（段が左へ深くなる）。 */
 	rtl: boolean;
-	/** 今のポインタの位置で、1 フレームにスクロールする量。 */
-	edge: number;
 	/** 見えている行。ドラッグ中に変わるのは、折りたたんだ枝を開いたときだけ。 */
 	rows: OutlineRow[];
 	rootPath: string;
@@ -102,7 +100,6 @@ export class BranchDrag {
 			depth: row.depth,
 			indent: 0,
 			rtl: false,
-			edge: 0,
 			rows: outline.rows,
 			rootPath: outline.rootPath,
 			marks: null,
@@ -113,19 +110,14 @@ export class BranchDrag {
 			listeners,
 		};
 		this.session = session;
-		// 窓の外へ出ても離したのが分かるよう取っ手で捕まえるが、受けるのは窓で受ける（捕まえが外れても続ける）。
+		// 取っ手で捕まえ、窓の外で離しても pointerup を受ける。捕まえが外れたら（離した後か、ブラウザが外した）終わり。
 		grip.setPointerCapture(event.pointerId);
 		const { signal } = listeners;
 		const win = grip.win;
-		win.addEventListener('pointermove', (e) => this.onMove(session, e), { signal, capture: true });
-		win.addEventListener('pointerup', (e) => this.onUp(session, e), { signal, capture: true });
-		win.addEventListener('pointercancel', (e) => {
-			if (e.pointerId === session.pointerId) this.cancel();
-		}, { signal, capture: true });
-		// 次の押下が来たら、前の押下を離したのを見落としている（窓の外で離した）。何も書かずにやめ、その押下のクリックは通す。
-		win.addEventListener('pointerdown', (e) => {
-			if (e.pointerId === session.pointerId) this.end('none');
-		}, { signal, capture: true });
+		grip.addEventListener('pointermove', (e) => this.onMove(session, e), { signal });
+		grip.addEventListener('pointerup', (e) => this.onUp(session, e), { signal });
+		grip.addEventListener('pointercancel', () => this.cancel(), { signal });
+		grip.addEventListener('lostpointercapture', () => this.cancel(), { signal });
 		// ドラッグ中は、エディタやほかのビューより先に Esc を受ける。始める前の Esc はふだんどおり通す。
 		win.addEventListener('keydown', (e) => {
 			if (e.key !== 'Escape') return;
@@ -139,7 +131,7 @@ export class BranchDrag {
 
 	/** 何も書かずにやめる（Esc・パネルの描き直し・閉じるとき）。 */
 	cancel(): void {
-		this.end('on-release');
+		this.end(false);
 	}
 
 	/** パネルを閉じるとき。 */
@@ -148,16 +140,13 @@ export class BranchDrag {
 		this.unswallow?.();
 	}
 
-	/**
-	 * swallow は、ドラッグの後の click をどう飲み込むか。now は今離したところ、on-release はまだ押している（離したときの click を飲み込む）、
-	 * none は飲み込まない。
-	 */
-	private end(swallow: 'now' | 'on-release' | 'none'): void {
+	/** released はボタンを離したところか（離す前にやめたなら、離したときの click を待って飲み込む）。 */
+	private end(released: boolean): void {
 		const session = this.session;
 		if (!session) return;
 		this.session = null;
 		session.listeners.abort();
-		if (session.started && swallow !== 'none') this.swallowClick(session, swallow === 'now');
+		if (session.started) this.swallowClick(session, released);
 		if (session.expandTimer !== null) session.grip.win.clearTimeout(session.expandTimer);
 		if (session.frame !== null) session.grip.win.cancelAnimationFrame(session.frame);
 		if (session.grip.hasPointerCapture(session.pointerId)) session.grip.releasePointerCapture(session.pointerId);
@@ -173,11 +162,6 @@ export class BranchDrag {
 
 	private onMove(session: Session, event: PointerEvent): void {
 		if (this.session !== session || event.pointerId !== session.pointerId) return;
-		// 離したのを見落とした（窓の外で離した）まま動いたら、何も書かずにやめる。
-		if ((event.buttons & 1) === 0) {
-			this.end('now');
-			return;
-		}
 		session.at = { x: event.clientX, y: event.clientY };
 		if (!session.started) {
 			if (Math.hypot(session.at.x - session.start.x, session.at.y - session.start.y) < START_DISTANCE) return;
@@ -191,7 +175,7 @@ export class BranchDrag {
 		session.at = { x: event.clientX, y: event.clientY };
 		if (session.started) this.update(session);
 		const target = session.started ? session.target : null;
-		this.end('now');
+		this.end(true);
 		if (target) this.host.drop(session.path, target);
 	}
 
@@ -223,9 +207,8 @@ export class BranchDrag {
 		const { marks } = session;
 		if (!marks) return;
 		const bounds = this.host.scroller.getBoundingClientRect();
-		const within = inside(bounds, session.at);
-		session.edge = within ? edgeStep(bounds, session.at) : 0;
-		const over = within ? this.rowAt(session.rows, session.at) : null;
+		const scrolls = edgeStep(bounds, session.at) !== 0;
+		const over = inside(bounds, session.at) ? this.rowAt(session.rows, session.at) : null;
 		const found = over
 			? dropAt(session.rows, session.rootPath, session.path, {
 					over: over.path,
@@ -252,7 +235,7 @@ export class BranchDrag {
 			marks.box.setCssProps(placed.position);
 		}
 		this.waitToExpand(session, placed?.spot.kind === 'into' && over?.zone === 'into' && placed.spot.path === over.path ? over.path : null);
-		this.keepScrolling(session);
+		if (scrolls) this.keepScrolling(session);
 	}
 
 	/** ポインタが乗っている行と、行の中の所。先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
@@ -318,8 +301,6 @@ export class BranchDrag {
 					if (this.session !== session) return;
 					this.host.expand(path);
 					session.rows = this.host.outline()?.rows ?? session.rows;
-					// 開いて初めて子の行が見えたなら、段の幅を測り直す。
-					session.indent = this.indentWidth(session.rows, session.rtl);
 					session.hovering = null;
 					this.update(session);
 				}, EXPAND_AFTER);
@@ -327,13 +308,13 @@ export class BranchDrag {
 
 	/** ポインタがパネルの上端・下端の近くにある間だけ、フレームごとにスクロールして落とす先を決め直す。 */
 	private keepScrolling(session: Session): void {
-		if (session.frame !== null || session.edge === 0) return;
+		if (session.frame !== null) return;
 		session.frame = session.grip.win.requestAnimationFrame(() => {
 			session.frame = null;
 			if (this.session !== session) return;
 			const { scroller } = this.host;
 			const before = scroller.scrollTop;
-			scroller.scrollTop = before + session.edge;
+			scroller.scrollTop = before + edgeStep(scroller.getBoundingClientRect(), session.at);
 			// 端まで来て動かなければ止まる（次にポインタが動いたら、また確かめる）。
 			if (scroller.scrollTop !== before) this.update(session);
 		});
@@ -341,7 +322,7 @@ export class BranchDrag {
 
 	/**
 	 * ドラッグを終えた後の click を、パネルが受けないようにする（行の上で離すと、その行のノートが開いてしまう）。
-	 * ボタンをまだ押している（Esc でやめた）なら、離したときの click を飲み込む。離すより先に次の押下が来たら（窓の外で離した）何もしない。
+	 * ボタンをまだ押している（Esc でやめた・捕まえが外れた）なら、離したときの click を飲み込む。離すより先に次の押下が来たら何もしない。
 	 */
 	private swallowClick(session: Session, released: boolean): void {
 		this.unswallow?.();
@@ -395,11 +376,13 @@ function inside(bounds: DOMRect, at: Pointer): boolean {
 }
 
 /**
- * パネルの中のポインタで、1 フレームにスクロールする量。上端・下端から内側 EDGE の帯で、端に近いほど速い。
- * パネルの外では呼ばない（外では落とせないので流さない。ほかのペインの上でパネルが流れない）。
+ * 1 フレームにスクロールする量（px。少なくとも 1）。パネルの中の上端・下端から内側 EDGE の帯で、端に近いほど速い。
+ * パネルの外では 0（外では落とせないので流さない。ほかのペインの上でもパネルが流れない）。
  */
 function edgeStep(bounds: DOMRect, at: Pointer): number {
-	if (at.y < bounds.top + EDGE) return -MAX_SCROLL * Math.min(1, (bounds.top + EDGE - at.y) / EDGE);
-	if (at.y > bounds.bottom - EDGE) return MAX_SCROLL * Math.min(1, (at.y - (bounds.bottom - EDGE)) / EDGE);
+	if (!inside(bounds, at)) return 0;
+	const speed = (depth: number) => Math.max(1, Math.round(MAX_SCROLL * Math.min(1, depth / EDGE)));
+	if (at.y < bounds.top + EDGE) return -speed(bounds.top + EDGE - at.y);
+	if (at.y > bounds.bottom - EDGE) return speed(at.y - (bounds.bottom - EDGE));
 	return 0;
 }
