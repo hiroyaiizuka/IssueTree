@@ -1,15 +1,8 @@
 import type { DropTarget } from './branch-moves';
-import type { IssueTreeNode } from './issue-tree';
+import type { OutlineRow } from './outline';
 
 // ドラッグで落とす先を、ポインタの乗っている行・行の中の高さ・横のずれから決める（docs/requirements.md の 4.1「ドラッグで動かす」）。
 // DOM を知らない。行の並びと段（depth）だけで決め、印（線か囲み）と DropTarget を返す。
-
-/** パネルに見えている枝の行（上から順）。depth は根の直下が 0。 */
-export interface OutlineRow {
-	path: string;
-	depth: number;
-	parentPath: string;
-}
 
 /** 行の中のどこに乗っているか：上 1/3 は前、真ん中 1/3 はその枝の子、下 1/3 は後。 */
 export type RowZone = 'before' | 'into' | 'after';
@@ -27,19 +20,6 @@ export interface DropPoint {
 	depth: number;
 }
 
-/** 折りたたみを踏まえて、パネルに見えている行。 */
-export function outlineRows(nodes: readonly IssueTreeNode[], collapsed: ReadonlySet<string>, rootPath: string): OutlineRow[] {
-	const rows: OutlineRow[] = [];
-	const visit = (level: readonly IssueTreeNode[], depth: number, parentPath: string) => {
-		for (const node of level) {
-			rows.push({ path: node.path, depth, parentPath });
-			if (!collapsed.has(node.path)) visit(node.children, depth + 1, node.path);
-		}
-	};
-	visit(nodes, 0, rootPath);
-	return rows;
-}
-
 /** 行の中の高さ（0 が上端、1 が下端）から、乗っている所。 */
 export function rowZone(fraction: number): RowZone {
 	if (fraction < 1 / 3) return 'before';
@@ -50,7 +30,7 @@ export function rowZone(fraction: number): RowZone {
 /**
  * moved の枝を point に落とすときの印と落とす先。自分の子孫の上では null。自分の行の上では、今の位置の線（横のずれで段だけ変える）。
  * 線は前の行と次の行の間に引き、段は「次の行の段」から「前の行の段 ＋ 1」の間に収める。前の行の段 ＋ 1 で、前の行に見えている子が
- * 無ければ、前の行の子の末尾（Tab と同じ）。落とせるか（輪にならないか・位置が変わるか）は planDrop が決める。
+ * 無ければ、前の行の子の末尾（Tab と同じ。子を折りたたんであれば囲み）。落とせるか（輪にならないか・位置が変わるか）は planDrop が決める。
  */
 export function dropAt(
 	rows: readonly OutlineRow[],
@@ -79,11 +59,11 @@ export function dropAt(
 	const spot: DropSpot = { kind: 'line', below: prev?.path ?? null, depth };
 	if (!prev) return { spot, target: { kind: 'between', parentPath: rootPath, after: null } };
 	if (depth === prev.depth + 1) {
-		// 前の行の子が見えていれば（次の行がその子）その先頭、見えていなければ（子が無いか折りたたんである）子の末尾。
-		const target: DropTarget = next?.depth === depth
-			? { kind: 'between', parentPath: prev.path, after: null }
-			: { kind: 'into', parentPath: prev.path };
-		return { spot, target };
+		// 前の行の子が見えていれば（次の行がその子）その先頭。子が無ければ子の末尾（Tab と同じ）。
+		if (next?.depth === depth) return { spot, target: { kind: 'between', parentPath: prev.path, after: null } };
+		// 子を折りたたんであれば、隠れた子の末尾に入るので、線でなく囲みで見せる。
+		const into: DropTarget = { kind: 'into', parentPath: prev.path };
+		return { spot: prev.folded ? { kind: 'into', path: prev.path } : spot, target: into };
 	}
 	// 前の行か、その祖先のうち depth の段の行の次の兄弟になる。
 	let i = above;

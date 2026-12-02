@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dropAt, outlineRows, rowZone } from '../src/core/drop-target';
+import { dropAt, rowZone } from '../src/core/drop-target';
+import { outlineRows } from '../src/core/outline';
 import type { IssueTreeNode } from '../src/core/issue-tree';
 
 const node = (path: string, children: IssueTreeNode[] = []): IssueTreeNode => ({ name: path, path, children });
@@ -15,11 +16,11 @@ const drop = (moved: string, over: string, zone: 'before' | 'into' | 'after', de
 
 describe('outlineRows', () => {
 	it('lists the visible rows with their depth and parent, skipping the children of collapsed branches', () => {
-		expect(outlineRows(nodes, new Set(['A']), '根')).toEqual([
-			{ path: 'A', depth: 0, parentPath: '根' },
-			{ path: 'B', depth: 0, parentPath: '根' },
-			{ path: 'C', depth: 0, parentPath: '根' },
-			{ path: 'c1', depth: 1, parentPath: 'C' },
+		expect(outlineRows(nodes, new Set(['A', 'B']), '根')).toEqual([
+			{ path: 'A', depth: 0, parentPath: '根', folded: true },
+			{ path: 'B', depth: 0, parentPath: '根', folded: false },
+			{ path: 'C', depth: 0, parentPath: '根', folded: false },
+			{ path: 'c1', depth: 1, parentPath: 'C', folded: false },
 		]);
 	});
 });
@@ -99,6 +100,14 @@ describe('dropAt', () => {
 		expect(drop('B', 'C', 'after', 0)).toEqual({
 			spot: { kind: 'line', below: 'C', depth: 1 },
 			target: { kind: 'between', parentPath: 'C', after: null },
+		});
+	});
+
+	it('below a collapsed row, one step right boxes the row, as the branch goes after its hidden children', () => {
+		const folded = outlineRows(nodes, new Set(['C']), '根');
+		expect(dropAt(folded, '根', 'B', { over: 'C', zone: 'after', depth: 1 })).toEqual({
+			spot: { kind: 'into', path: 'C' },
+			target: { kind: 'into', parentPath: 'C' },
 		});
 	});
 
