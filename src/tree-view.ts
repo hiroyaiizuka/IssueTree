@@ -43,6 +43,7 @@ export class TreeView extends ItemView {
 	// 同期やフォルダの改名で create・rename・delete がまとめて来ても、組み直しは 1 回にする。
 	private readonly refreshSoon = debounce(() => this.refresh(), 100, true);
 	private renderedKey = '';
+	private renderedDay = '';
 	/** 描いている枝の行ごとに、当たりの部分を今の frontmatter で描き直す関数（パス → 関数）。 */
 	private readonly hitRows = new Map<string, () => void>();
 
@@ -86,6 +87,10 @@ export class TreeView extends ItemView {
 
 		this.file = workspace.getActiveFile();
 		this.rebuild();
+		// 判定日が来た印は日付で変わるので、パネルを開いたまま日付が変わったら描き直す。
+		this.registerInterval(window.setInterval(() => {
+			if (today() !== this.renderedDay) this.refresh();
+		}, 60_000));
 		// 起動時にパネルが復元されると、ノートより先に開くことがある。create は Vault を読み込む間
 		// 既にあるファイルごとにも来るので、レイアウトが整ってから受ける。
 		const wasReady = workspace.layoutReady;
@@ -122,9 +127,11 @@ export class TreeView extends ItemView {
 		}
 		const state = this.stateFor(this.forest);
 		// 同じ中身なら描き直さない（スクロールの位置を保つ）。日付が変わったら、判定日が来た印のために描き直す。
-		const key = JSON.stringify([state, today()]);
+		const day = today();
+		const key = JSON.stringify([state, day]);
 		if (key === this.renderedKey) return;
 		this.renderedKey = key;
+		this.renderedDay = day;
 		this.render(state);
 	}
 
@@ -229,16 +236,16 @@ export class TreeView extends ItemView {
 	/** 枝の名前と当たりの部分を描き、当たりのキーが変わったときに描き直せるようにする。 */
 	private trackHitRow(body: HTMLElement, node: IssueTreeNode): void {
 		let shown = '';
-		const update = () => {
-			const keys = readHitKeys(this.app.metadataCache.getCache(node.path)?.frontmatter, today());
+		const update = (day = today()) => {
+			const keys = readHitKeys(this.app.metadataCache.getCache(node.path)?.frontmatter, day);
 			const key = JSON.stringify(keys);
 			if (key === shown) return;
 			shown = key;
 			body.empty();
 			renderBranchBody(body, node.name, keys);
 		};
-		update();
-		this.hitRows.set(node.path, update);
+		update(this.renderedDay);
+		this.hitRows.set(node.path, () => update());
 	}
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
@@ -289,7 +296,7 @@ function renderBranchBody(body: HTMLElement, name: string, keys: HitKeys | null)
 	const line = body.createDiv({ cls: 'issue-tree-hit' });
 	if (keys.verdict === null) {
 		line.createSpan({
-			cls: 'issue-tree-verdict issue-tree-verdict-unreadable',
+			cls: 'issue-tree-verdict',
 			text: t.verdictUnreadable,
 			attr: { 'data-verdict': 'unreadable', 'title': t.verdictUnreadableHint },
 		});

@@ -1,4 +1,4 @@
-// 枝ノートの当たりのキー（docs/architecture.md の「当たりのキー → キーと値」の読む規則）。読むだけで、書かない。
+// 枝ノートの当たりのキー（要件 PR #8 の docs/architecture.md「当たりのキー → キーと値」の読む規則）。読むだけで、書かない。
 // ステータス契約のキー（status・canonical・normative など）は読まない。
 
 export const VERDICTS = ['open', 'testing', 'hit', 'miss', 'dropped'] as const;
@@ -65,17 +65,18 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 function readCheckBy(value: unknown): CheckBy {
 	if (isBlank(value)) return { kind: 'none' };
 	// YAML の読み手が日付の型を返したときは、書かれた年・月・日（UTC の 0 時として読まれる）をそのまま使う。
+	// 時刻つきの値（UTC の 0 時でない）は、文字列のときと同じく読めない。
 	if (value instanceof Date) {
-		return Number.isNaN(value.getTime())
-			? { kind: 'unreadable' }
-			: { kind: 'date', date: value.toISOString().slice(0, 10) };
+		const iso = Number.isNaN(value.getTime()) ? '' : value.toISOString();
+		return iso.endsWith('T00:00:00.000Z') ? { kind: 'date', date: iso.slice(0, 10) } : { kind: 'unreadable' };
 	}
 	if (typeof value !== 'string') return { kind: 'unreadable' };
 	const text = value.trim();
 	const parts = text.match(ISO_DATE)?.slice(1).map(Number);
 	if (!parts) return { kind: 'unreadable' };
 	const [y = 0, m = 0, d = 0] = parts;
-	const date = new Date(Date.UTC(y, m - 1, d));
+	const date = new Date(0);
+	date.setUTCFullYear(y, m - 1, d);
 	const real = date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 	return real ? { kind: 'date', date: text } : { kind: 'unreadable' };
 }

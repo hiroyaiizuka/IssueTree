@@ -130,7 +130,7 @@ test("each branch row shows the star, the state badge, the hypothesis's first li
   const crumbs = panel(page).locator(".issue-tree-breadcrumb")
   await expect(crumbs.locator(".issue-tree-verdict, .issue-tree-focus, .issue-tree-hypothesis, .issue-tree-due")).toHaveCount(0)
   expect(Object.keys(await rows(page))).not.toContain(TREE)
-  // The full hypothesis stays on the row as its tooltip.
+  // The first line also stays on the row as its tooltip, for when the row cuts it.
   await expect(panel(page).locator(".issue-tree-hypothesis", { hasText: "前回の参加者に届ける" })).toHaveAttribute("title", "前回の参加者に届ける")
 })
 

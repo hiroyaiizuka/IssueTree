@@ -58,6 +58,7 @@ describe('readHitKeys', () => {
 	it('reads check_by written as YYYY-MM-DD, and marks any other value as unreadable', () => {
 		expect(read({ check_by: '2026-11-30' })?.checkBy).toEqual({ kind: 'date', date: '2026-11-30' });
 		expect(read({ check_by: '2028-02-29' })?.checkBy).toEqual({ kind: 'date', date: '2028-02-29' });
+		expect(read({ check_by: '0099-01-01' })?.checkBy).toEqual({ kind: 'date', date: '0099-01-01' });
 		for (const checkBy of ['2026-13-45', '2026-02-30', '2027-02-29', '2026/11/30', '2026-11-30T10:00', '26-11-30', '2026-1-3', 20261130, true]) {
 			expect(read({ check_by: checkBy })?.checkBy, String(checkBy)).toEqual({ kind: 'unreadable' });
 		}
@@ -70,6 +71,8 @@ describe('readHitKeys', () => {
 			// js-yaml が `check_by: 2026-11-30` から作る値（UTC の 0 時）。
 			expect(read({ check_by: new Date(Date.UTC(2026, 10, 30)) })?.checkBy).toEqual({ kind: 'date', date: '2026-11-30' });
 			expect(read({ check_by: new Date(Number.NaN) })?.checkBy).toEqual({ kind: 'unreadable' });
+			// js-yaml が `check_by: 2026-12-02T01:00:00+09:00` から作る値。時刻つきは文字列と同じく読めない。
+			expect(read({ check_by: new Date('2026-12-02T01:00:00+09:00') })?.checkBy).toEqual({ kind: 'unreadable' });
 		} finally {
 			vi.unstubAllEnvs();
 		}
