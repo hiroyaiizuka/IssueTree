@@ -52,6 +52,12 @@
 	min-width: 0;
 }
 
+/* 区切りの無い長い名前（英数字だけなど）でも、パネルの幅で折り返す。 */
+.issue-tree-view .issue-tree-name {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
 .issue-tree-view .issue-tree-focus {
 	flex-shrink: 0;
 	color: var(--text-accent);

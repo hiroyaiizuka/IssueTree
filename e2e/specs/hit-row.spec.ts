@@ -147,6 +147,13 @@ test("a long hypothesis stays on one line and a narrow panel does not scroll sid
   await setAllKeys(page)
   await expect.poll(() => rows(page)).toEqual(EXPECTED)
 
+  // A name without break points (Latin letters only) has to wrap, too.
+  const longName = "Hypothesis_conversion_rate_landing_page_v2_test"
+  await page.evaluate(async ([tree, name]) => {
+    await window.app.vault.create(`${tree}/${name}.md`, `---\ntype: issue-tree\nparent: "[[${tree}]]"\n---\n`)
+  }, [TREE, longName] as const)
+  await expect.poll(async () => (await branches(page)).map(([, name]) => name)).toContain(longName)
+
   await setSidebarWidth(page, 240)
   const long = panel(page).locator(".issue-tree-hypothesis", { hasText: LONG })
   await expect.poll(() => long.evaluate((el) => el.scrollWidth > el.clientWidth), { message: "the long hypothesis is cut" }).toBe(true)
