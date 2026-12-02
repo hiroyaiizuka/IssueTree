@@ -65,10 +65,10 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 function readCheckBy(value: unknown): CheckBy {
 	if (isBlank(value)) return { kind: 'none' };
 	// YAML の読み手が日付の型を返したときは、書かれた年・月・日（UTC の 0 時として読まれる）をそのまま使う。
-	// 時刻つきの値（UTC の 0 時でない）は、文字列のときと同じく読めない。
+	// 時刻つきの値（UTC の 0 時でない）と、4 桁に収まらない年は、文字列のときと同じく読めない。
 	if (value instanceof Date) {
 		const iso = Number.isNaN(value.getTime()) ? '' : value.toISOString();
-		return iso.endsWith('T00:00:00.000Z') ? { kind: 'date', date: iso.slice(0, 10) } : { kind: 'unreadable' };
+		return /^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/.test(iso) ? { kind: 'date', date: iso.slice(0, 10) } : { kind: 'unreadable' };
 	}
 	if (typeof value !== 'string') return { kind: 'unreadable' };
 	const text = value.trim();

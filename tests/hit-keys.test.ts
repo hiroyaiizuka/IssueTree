@@ -73,6 +73,8 @@ describe('readHitKeys', () => {
 			expect(read({ check_by: new Date(Number.NaN) })?.checkBy).toEqual({ kind: 'unreadable' });
 			// js-yaml が `check_by: 2026-12-02T01:00:00+09:00` から作る値。時刻つきは文字列と同じく読めない。
 			expect(read({ check_by: new Date('2026-12-02T01:00:00+09:00') })?.checkBy).toEqual({ kind: 'unreadable' });
+			// 4 桁に収まらない年（`+010000-01-01`）を日付にすると、文字列の比べで今日より前になってしまう。
+			expect(read({ hypothesis: 'h', check_by: new Date(Date.UTC(10000, 0, 1)) })).toMatchObject({ checkBy: { kind: 'unreadable' }, due: false });
 		} finally {
 			vi.unstubAllEnvs();
 		}
