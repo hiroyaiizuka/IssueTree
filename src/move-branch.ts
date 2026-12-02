@@ -142,7 +142,10 @@ export class BranchMover {
 	/** その枝に当たりと状態を書く（「この当たりを確かめ始める」「当たりを書く…」）。書いたら true。木の枝でなければ何も書かずに false。 */
 	writeHit(path: string, write: HitWrite): Promise<boolean> {
 		return this.enqueue(async () => {
-			if (this.readForest().forest.place(path)?.kind !== 'branch') return false;
+			if (this.readForest().forest.place(path)?.kind !== 'branch') {
+				new Notice(t.hitChanged(noteName(path)));
+				return false;
+			}
 			const record = await writeHit(this.app, path, write);
 			if (record) this.history.push(record);
 			return record !== null;
@@ -240,7 +243,7 @@ export class BranchMover {
 		}
 		const next = await this.reverse(record, direction);
 		if (!next) return null;
-		if (direction === 'undo') this.history.undid(record);
+		if (direction === 'undo') this.history.undid(record, next);
 		else this.history.redid(record, next);
 		const name = noteName(subject);
 		const [undid, redid] = record.kind === 'move'

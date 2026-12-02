@@ -1,4 +1,4 @@
-// 「この当たりを確かめ始める」と「当たりを書く…」（docs/requirements.md の 4.2 と 4.4）。
+// 「この当たりを確かめ始める」と「当たりを書く…」（要件 PR #8 の docs/requirements.md の 4.2 と 4.4）。
 // 書くキーは `hypothesis`（当たりを書くときだけ）・`verdict`・`updated` だけで、ほかのキーの値と順序には触らない。
 import { type HitKeys, readHitKeys, type Verdict } from './hit-keys';
 import { type AppendedLine, verdictLogLine } from './verdict-log';

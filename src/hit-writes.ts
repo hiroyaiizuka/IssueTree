@@ -44,6 +44,8 @@ export async function writeHit(app: App, path: string, write: HitWrite): Promise
 /**
  * 取り消し（やり直し）で書き戻す。今の値が書いた後（やり直しなら前）と違う・足した行が節の末尾にそのまま無いなら、
  * 何も書かずに 'changed'。書き戻した後に覚えておく手を返す（やり直しで足し直した行は、足した場所が変わりうる）。
+ * 書くときと同じく frontmatter を先に戻し、本文の 1 行を消せない（足せない）ときは frontmatter を戻したまま知らせ、
+ * 行の無い手として覚える（次のやり直し・取り消しで、その行に触らない）。
  */
 export async function revertHit(app: App, record: HitRecord, direction: 'undo' | 'redo'): Promise<HitRecord | 'changed' | 'failed'> {
 	const [expected, write] = direction === 'undo' ? ['after', 'before'] as const : ['before', 'after'] as const;
@@ -70,7 +72,8 @@ export async function revertHit(app: App, record: HitRecord, direction: 'undo' |
 	if (!added) return record;
 	if (direction === 'redo') {
 		const appended = await appendLog(app, file, added.line);
-		return appended ? { ...record, appended } : 'failed';
+		if (!appended) new Notice(t.logLineFailed(noteName(record.path)));
+		return { ...record, appended };
 	}
 	let removed = false;
 	try {
@@ -82,7 +85,9 @@ export async function revertHit(app: App, record: HitRecord, direction: 'undo' |
 	} catch (error) {
 		console.error(`IssueTree: could not remove the line added to ${record.path}`, error);
 	}
-	return removed ? record : 'failed';
+	if (removed) return record;
+	new Notice(t.logLineKept(noteName(record.path)));
+	return { ...record, appended: null };
 }
 
 /** 本文の `## 答え合わせ` の末尾に line を足す。足せなければ null。 */

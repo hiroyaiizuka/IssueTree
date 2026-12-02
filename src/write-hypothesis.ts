@@ -15,6 +15,7 @@ export function openWriteHypothesis(app: App, mover: BranchMover, path: string):
 class WriteHypothesisModal extends Modal {
 	private text = '';
 	private running = false;
+	private readonly buttons: HTMLButtonElement[] = [];
 
 	constructor(app: App, private readonly mover: BranchMover, private readonly path: string) {
 		super(app);
@@ -25,14 +26,10 @@ class WriteHypothesisModal extends Modal {
 		this.setTitle(t.writeHypothesisTitle);
 		const { contentEl } = this;
 		contentEl.createEl('p', { cls: 'issue-tree-write-hypothesis-for', text: t.writeHypothesisFor(noteName(this.path)) });
-		const buttons: HTMLButtonElement[] = [];
-		const update = () => {
-			for (const button of buttons) button.disabled = this.hypothesis() === null || this.running;
-		};
 		new Setting(contentEl).setName(t.hypothesisText).addText((text) => {
 			text.setPlaceholder(t.hypothesisPlaceholder).onChange((value) => {
 				this.text = value;
-				update();
+				this.update();
 			});
 			text.inputEl.addClass('issue-tree-write-hypothesis-input');
 			text.inputEl.addEventListener('keydown', (event) => {
@@ -44,15 +41,19 @@ class WriteHypothesisModal extends Modal {
 		});
 		new Setting(contentEl)
 			.addButton((button) => {
-				buttons.push(button.buttonEl);
+				this.buttons.push(button.buttonEl);
 				button.setButtonText(t.writeAndStartTesting).setCta().onClick(() => void this.write(true));
 			})
 			.addButton((button) => {
-				buttons.push(button.buttonEl);
+				this.buttons.push(button.buttonEl);
 				button.setButtonText(t.writeOnly).onClick(() => void this.write(false));
 			})
 			.addButton((button) => button.setButtonText(t.cancel).onClick(() => this.close()));
-		update();
+		this.update();
+	}
+
+	private update(): void {
+		for (const button of this.buttons) button.disabled = this.hypothesis() === null || this.running;
 	}
 
 	onClose(): void {
@@ -65,11 +66,15 @@ class WriteHypothesisModal extends Modal {
 		return line === '' ? null : line;
 	}
 
+	/** 書けたら閉じる。書けなければ（その間に当たりや状態が変わっていた）入れた文を残して開いたままにする。 */
 	private async write(startTesting: boolean): Promise<void> {
 		const hypothesis = this.hypothesis();
 		if (this.running || hypothesis === null) return;
 		this.running = true;
-		this.close();
-		await this.mover.writeHit(this.path, { hypothesis, startTesting });
+		this.update();
+		const written = await this.mover.writeHit(this.path, { hypothesis, startTesting });
+		this.running = false;
+		if (written) this.close();
+		else this.update();
 	}
 }

@@ -88,10 +88,11 @@ export class MoveHistory {
 		return this.done[this.done.length - 1] ?? null;
 	}
 
-	undid(record: PanelRecord): void {
+	/** next は取り消した後に覚えておく手（取り消しで中身が変わったとき。既定は同じ手）。 */
+	undid(record: PanelRecord, next: PanelRecord = record): void {
 		if (this.done[this.done.length - 1] !== record) return;
 		this.done.pop();
-		this.undone.push(record);
+		this.undone.push(next);
 	}
 
 	/** 次にやり直す手（やり直せたら redid を呼ぶ）。 */
