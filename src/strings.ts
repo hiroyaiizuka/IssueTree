@@ -117,6 +117,21 @@ const en = {
 	noFocused: 'No starred branches. Click ☆ on a row to star it.',
 	noBranchesBelow: 'This branch has no branches below it.',
 	showSubtree: 'Show under this branch only',
+	startTesting: 'Start testing this hypothesis',
+	writeHypothesis: 'Write a hypothesis…',
+	writeHypothesisTitle: 'Write a hypothesis',
+	writeHypothesisFor: (name: string) => `The hypothesis of "${name}", in one line. It goes into hypothesis in the properties.`,
+	hypothesisText: 'Hypothesis',
+	hypothesisPlaceholder: 'If we do X, then Y happens',
+	writeAndStartTesting: 'Write and start testing',
+	writeOnly: 'Write only',
+	hitChanged: (name: string) => `The hypothesis or state of "${name}" changed, so nothing was written.`,
+	hitWriteFailed: (name: string) => `Could not write the hypothesis keys of "${name}".`,
+	logLineFailed: (name: string) => `"${name}" is now being tested, but the line could not be added under ## 答え合わせ.`,
+	undidHit: (name: string) => `Undid the hypothesis and state change of "${name}".`,
+	redidHit: (name: string) => `Redid the hypothesis and state change of "${name}".`,
+	hitUndoChanged: (name: string) => `The hypothesis, state or the added line of "${name}" changed after it was written, so nothing was written. The changes remembered for undo are cleared.`,
+	hitUndoFailed: (name: string) => `Could not write the hypothesis and state of "${name}" back, so the undo stopped. The changes remembered for undo are cleared.`,
 };
 
 const ja: typeof en = {
@@ -236,6 +251,21 @@ const ja: typeof en = {
 	noFocused: '★の枝がありません。行の☆を押すと選べます。',
 	noBranchesBelow: 'この枝の下に枝はありません。',
 	showSubtree: 'この枝の下だけを出す',
+	startTesting: 'この当たりを確かめ始める',
+	writeHypothesis: '当たりを書く…',
+	writeHypothesisTitle: '当たりを書く',
+	writeHypothesisFor: (name: string) => `「${name}」の今の当たりを 1 行で。プロパティの hypothesis に入ります。`,
+	hypothesisText: '当たり',
+	hypothesisPlaceholder: '〇〇すると、△△になる',
+	writeAndStartTesting: '書いて確かめ始める',
+	writeOnly: '書くだけ',
+	hitChanged: (name: string) => `「${name}」の当たりか状態が変わっていたので、何も書きませんでした。`,
+	hitWriteFailed: (name: string) => `「${name}」の当たりのキーを書けませんでした。`,
+	logLineFailed: (name: string) => `「${name}」を検証中にしましたが、本文の「## 答え合わせ」に 1 行を足せませんでした。`,
+	undidHit: (name: string) => `「${name}」の当たりと状態の書き込みを取り消しました。`,
+	redidHit: (name: string) => `「${name}」の当たりと状態の書き込みをやり直しました。`,
+	hitUndoChanged: (name: string) => `「${name}」の当たり・状態・足した行が書き込みの後に変わったので、何も書きませんでした。取り消しのために覚えていた手は消しました。`,
+	hitUndoFailed: (name: string) => `「${name}」の当たりと状態を書き戻せなかったので、取り消しを止めました。取り消しのために覚えていた手は消しました。`,
 };
 
 export const t = getLanguage().startsWith('ja') ? ja : en;

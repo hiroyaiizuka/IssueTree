@@ -5,7 +5,6 @@ import {
 	Keymap,
 	Menu,
 	type Modifier,
-	moment,
 	Notice,
 	type PaneType,
 	Platform,
@@ -24,11 +23,14 @@ import { isRecord, type LongformIndex } from './core/longform-index';
 import { ancestorsOf, nextRow, outlineRows, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
 import { branchNumbers, countFocused, type FilteredTree, filterTree, NO_FILTER, type TreeFilter } from './core/tree-filter';
+import { canStartTesting, canWriteHypothesis } from './core/start-testing';
 import { noteName } from './core/vault-links';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
+import { today } from './today';
 import { BranchDrag } from './tree-drag';
 import { longformIndexFor, readLongformIndexes, treeSignature } from './tree-location';
+import { openWriteHypothesis } from './write-hypothesis';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
 
@@ -149,6 +151,16 @@ export class TreeView extends ItemView {
 				return false;
 			});
 		}
+		// T で選んだ枝を検証中にする（当たりが空なら「当たりを書く…」を開く）。どちらも出ない枝では、ふだんどおりにする。
+		for (const key of ['t', 'T']) {
+			this.scope.register([], key, (event) => {
+				const path = onControl(event) ? null : this.selectedBranch();
+				const action = path === null ? null : this.startTestingAction(path);
+				if (!action) return true;
+				if (!event.repeat) action.run();
+				return false;
+			});
+		}
 	}
 
 	getViewType(): string {
@@ -226,6 +238,14 @@ export class TreeView extends ItemView {
 	async toggleSelectedFocus(): Promise<void> {
 		const path = this.selectedBranch();
 		if (path !== null) await this.mover.toggleFocus(path);
+	}
+
+	/** その枝で打つ「この当たりを確かめ始める」か「当たりを書く…」（writes）。どちらも出ない枝では null。 */
+	private startTestingAction(path: string): { writes: boolean; run: () => void } | null {
+		const keys = readHitKeys(this.app.metadataCache.getCache(path)?.frontmatter, today());
+		if (canStartTesting(keys)) return { writes: false, run: () => void this.mover.writeHit(path, { startTesting: true }) };
+		if (canWriteHypothesis(keys)) return { writes: true, run: () => openWriteHypothesis(this.app, this.mover, path) };
+		return null;
 	}
 
 	/** 絞り込みを変えて描き直す。ファイルには書かない（レイアウトの保存だけ）。 */
@@ -723,7 +743,7 @@ export class TreeView extends ItemView {
 		else void this.app.workspace.getLeaf(paneType).openFile(file);
 	}
 
-	/** 木の枝の行の右クリック：「この枝の下だけを出す」と★の付け外し。 */
+	/** 木の枝の行の右クリック：「この枝の下だけを出す」・★の付け外し・「この当たりを確かめ始める」か「当たりを書く…」。 */
 	private onContextMenu(event: MouseEvent): void {
 		const target = event.target instanceof Element ? event.target : null;
 		const path = target?.closest<HTMLElement>('.issue-tree-branch-self[data-path]')?.dataset.path;
@@ -736,6 +756,13 @@ export class TreeView extends ItemView {
 			.setTitle(this.isFocused(path) ? t.unstar(name) : t.star(name))
 			.setIcon('star')
 			.onClick(() => void this.mover.toggleFocus(path)));
+		const action = this.startTestingAction(path);
+		if (action) {
+			menu.addItem((item) => item
+				.setTitle(action.writes ? t.writeHypothesis : t.startTesting)
+				.setIcon(action.writes ? 'pencil' : 'flask-conical')
+				.onClick(action.run));
+		}
 		menu.showAtMouseEvent(event);
 	}
 }
@@ -748,11 +775,6 @@ function onControl(event: KeyboardEvent): boolean {
 /** 描き直しの鍵に入れる絞り込み：残した枝のパスで足りる（形は木から決まる）。木を 2 度並べない。 */
 function viewKey(view: FilteredTree): unknown {
 	return [view.rootPath, view.trail.map((node) => node.path), view.dimmed, visibleRows(view.nodes, new Set())];
-}
-
-/** 利用者の時間帯の今日（`YYYY-MM-DD`）。 */
-function today(): string {
-	return moment().locale('en').format('YYYY-MM-DD');
 }
 
 const VERDICT_TEXT: Record<Verdict, string> = {
