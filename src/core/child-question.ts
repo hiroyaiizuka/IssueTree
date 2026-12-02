@@ -39,41 +39,53 @@ export function childQuestionName(question: string, isTaken: (name: string) => b
 	}
 }
 
-/** 本文の先頭に残す問いの全文。1 行にそろえ（改行と制御文字は空白）、NFC にし、前後の空白を落とす。 */
+/** 本文の先頭に残す問いの全文。1 行にそろえ（続く改行や制御文字は空白 1 つ）、NFC にし、前後の空白を落とす。 */
 export function questionLine(question: string): string {
-	return withoutControlCharacters(question).normalize('NFC').trim();
+	let line = '';
+	let afterControl = false;
+	for (const char of question) {
+		const control = isControlCharacter(char);
+		if (!(control && afterControl)) line += control ? ' ' : char;
+		afterControl = control;
+	}
+	return line.normalize('NFC').trim();
 }
+
+const LEADING_TRIM = /^[\s.]+/;
+// 末尾の `.md` も落とす（残すと `….md.md` になり、名前からリンクを引くときに拡張子が 1 つ余る）。
+const TRAILING_TRIM = /(?:[\s.]|\.md)+$/i;
 
 /**
  * 書記素の切れ目で、80 文字（コードポイント。取り込みの根の名前と AI への束の規則と同じ数え方）以内かつ
  * ファイル名全体が 255 バイト以内になるまで切り、前後の空白と `.` を落とす。
  */
 function fitQuestion(text: string, suffix: string): { fitted: string; truncated: boolean } {
+	// 先頭の空白と `.` はどのみち落とすので、先に落として 80 文字に数えない。
+	const body = text.replace(LEADING_TRIM, '');
 	let bytesLeft = MAX_FILE_NAME_BYTES - byteLength(`${QUESTION_PREFIX}${suffix}${EXTENSION}`);
 	let charsLeft = MAX_QUESTION_LENGTH;
 	let fitted = '';
-	let truncated = false;
-	for (const { segment } of graphemes.segment(text)) {
+	for (const { segment } of graphemes.segment(body)) {
 		const bytes = byteLength(segment);
 		const chars = [...segment].length;
-		if (bytes > bytesLeft || chars > charsLeft) {
-			truncated = true;
-			break;
-		}
+		if (bytes > bytesLeft || chars > charsLeft) break;
 		fitted += segment;
 		bytesLeft -= bytes;
 		charsLeft -= chars;
 	}
-	// 末尾の `.md` も落とす（残すと `….md.md` になり、名前からリンクを引くときに拡張子が 1 つ余る）。
-	return { fitted: fitted.replace(/^[\s.]+|(?:[\s.]|\.md)+$/gi, '') || EMPTY_QUESTION, truncated };
+	const trimmed = fitted.replace(TRAILING_TRIM, '');
+	// 切った後ろに残るのが、どのみち落とす空白・`.`・`.md` だけなら、切ったとは言わない。
+	return { fitted: trimmed || EMPTY_QUESTION, truncated: trimmed !== body.replace(TRAILING_TRIM, '') };
 }
 
 /** 貼り付けたタブなどの制御文字も、ファイル名に使えない OS があるので空白にする。 */
 function withoutControlCharacters(text: string): string {
-	return Array.from(text, (char) => {
-		const code = char.codePointAt(0) ?? 0;
-		return code < 0x20 || code === 0x7f ? ' ' : char;
-	}).join('');
+	return Array.from(text, (char) => (isControlCharacter(char) ? ' ' : char)).join('');
+}
+
+function isControlCharacter(char: string): boolean {
+	const code = char.codePointAt(0) ?? 0;
+	return code < 0x20 || code === 0x7f;
 }
 
 function byteLength(text: string): number {

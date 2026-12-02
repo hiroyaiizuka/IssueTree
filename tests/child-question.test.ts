@@ -95,6 +95,14 @@ describe('childQuestionName', () => {
 
 	it('does not count dropping spaces, dots or a trailing .md at the ends as cutting', () => {
 		expect(childQuestionName('  届くか?.md ', free).truncated).toBe(false);
+		// Past the 80th character there is only what the trim drops anyway.
+		expect(childQuestionName(`${'a'.repeat(80)}?`, free)).toEqual({ name: `問い - ${'a'.repeat(80)}`, numbered: false, truncated: false });
+		expect(childQuestionName(`${'a'.repeat(80)} ..md`, free).truncated).toBe(false);
+		expect(childQuestionName(`${'a'.repeat(80)} b`, free).truncated).toBe(true);
+	});
+
+	it('drops leading spaces and dots before cutting, so they do not use up the 80 characters', () => {
+		expect(childQuestionName(` ..${'a'.repeat(80)}`, free)).toEqual({ name: `問い - ${'a'.repeat(80)}`, numbered: false, truncated: false });
 	});
 
 	it('says it cut when the bytes, not the characters, ran out', () => {
@@ -154,6 +162,7 @@ describe('childQuestionNote', () => {
 describe('questionLine', () => {
 	it('keeps the question as typed, characters a file name cannot hold included, on one trimmed NFC line', () => {
 		expect(questionLine('  a/b? [[c]] #d\u3099  ')).toBe('a/b? [[c]] #d\u3099'.normalize('NFC'));
-		expect(questionLine('か\u3099\r\nくか')).toBe('が  くか');
+		expect(questionLine('か\u3099\r\nくか')).toBe('が くか');
+		expect(questionLine('a\t\tb  c')).toBe('a b  c');
 	});
 });
