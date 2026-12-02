@@ -7,9 +7,8 @@ import { readForest, readParentLink, vaultNoteIndex } from './tree-location';
 
 /**
  * このセッションで IssueTree が書いた子の居場所（作った子・付けた親・動かした `parent` と `order`）。metadata cache は
- * 書いた後に遅れて変わるので、木を組むときは cache より優先する（docs/architecture.md の「書き戻しの約束」）。
- * 続けて書いても重ならないよう、cache がまだ見せうる古い居場所（書く前と、途中で書いた値）を覚えておき、
- * cache が最後に書いた居場所に追いついたか、そのどれでもない値を見せた（ほかの誰かが書いた）ら忘れる。
+ * 書いた後に遅れて、前後して変わるので、木を組むときは cache より優先する（docs/architecture.md の「書き戻しの約束」）。
+ * いつ忘れるかは src/core/recent-writes.ts の isSettled（知らない値を見せたか、最後に書いてから 5 秒経ったら忘れる）。
  */
 export class RecentChildWrites {
 	private readonly writes = new Map<string, RecentWrite>();
@@ -20,7 +19,7 @@ export class RecentChildWrites {
 	}
 
 	/** 返す関数は、書けなかったときに覚える前へ戻す。 */
-	record(path: string, place: ChildPlace, ...before: string[]): () => void {
+	record(path: string, place: ChildPlace, before: string): () => void {
 		const previous = this.writes.get(path);
 		this.writes.set(path, recordWrite(previous, place, before, Date.now()));
 		return () => {
@@ -40,13 +39,10 @@ export class RecentChildWrites {
 		return appendOrder(forest.children(parentPath).filter((child) => child.path !== except).map((child) => child.order));
 	}
 
-	/**
-	 * metadata cache の changed で呼ぶ（木を組むときだけ見ると、その間に cache が追いついてから
-	 * 書く前の値へ戻されたときに、古い値が残る）。
-	 */
+	/** metadata cache の changed で呼ぶ（外から書き換わったら、次に木を組むのを待たずに忘れる）。 */
 	settle(app: App, path: string): void {
 		const write = this.writes.get(path);
-		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)), true, Date.now())) this.writes.delete(path);
+		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)), Date.now())) this.writes.delete(path);
 	}
 
 	private forgetSettled(app: App): void {
@@ -54,7 +50,7 @@ export class RecentChildWrites {
 		const index = vaultNoteIndex(app);
 		for (const [path, write] of this.writes) {
 			// 消された・改名されたノートは、もう兄弟ではない。
-			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index), false, Date.now())) this.writes.delete(path);
+			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index), Date.now())) this.writes.delete(path);
 		}
 	}
 }
