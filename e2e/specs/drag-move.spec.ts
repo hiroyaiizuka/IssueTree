@@ -299,9 +299,12 @@ test("folding a branch or moving one with the keys during a drag ends the drag, 
     const from = await grab(page, "資料 メモ")
     await hover(from, "問い - 誰に届けるか", 0.85)
     await expect(line(page)).toBeVisible()
+    const row = await rowSelf(page, "問い - 誰に届けるか").boundingBox()
+    if (!row) throw new Error("no row 問い - 誰に届けるか")
     await page.keyboard.press(key)
     await expect(line(page), key + " ends the drag").toHaveCount(0)
-    await hover(from, "問い - 誰に届けるか", 0.9)
+    // The rows may be drawn again by the key, so move by where the row was.
+    await page.mouse.move(from.x, row.y + row.height * 0.9, { steps: 4 })
     await page.mouse.up()
     if (key === "ArrowLeft") {
       await expect.poll(() => visibleBranches(page)).not.toContainEqual([1, "問い - 2回目に来るか"])
@@ -437,8 +440,12 @@ test("holding a drag near the bottom of the panel scrolls it", async ({ obsidian
   // Scrolled by the wheel with the pointer held still, the mark follows the row now under the pointer.
   const pointer = { x: from.x, y: view.y + view.height / 2 }
   await page.mouse.move(pointer.x, pointer.y, { steps: 8 })
-  const markOnRowUnderPointer = () => page.evaluate(([x, y]) => {
-    const row = document.elementFromPoint(x, y)?.closest(".issue-tree-branch-self")?.getBoundingClientRect()
+  // The row under the pointer is the one at the pointer's height (deeper rows start right of the grip).
+  const markOnRowUnderPointer = () => page.evaluate(([, y]) => {
+    const row = Array.from(document.querySelectorAll<HTMLElement>(".issue-tree-view .issue-tree-branch-self"))
+      .filter((self) => self.offsetParent !== null)
+      .map((self) => self.getBoundingClientRect())
+      .find((rect) => rect.top <= y && y < rect.bottom)
     const shown = Array.from(document.querySelectorAll<HTMLElement>(".issue-tree-drop-line, .issue-tree-drop-into")).find((el) => el.offsetParent !== null)
     const mark = shown?.getBoundingClientRect()
     if (!row || !mark || !shown) return false
