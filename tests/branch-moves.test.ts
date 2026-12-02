@@ -34,12 +34,12 @@ describe('planMove', () => {
 		expect(planMove(forest, 'B.md', 'up')).toEqual({
 			moved: 'B.md',
 			renumbered: false,
-			writes: [{ path: 'B.md', place: { parentPath: '根.md', order: 0 }, writesParent: false }],
+			writes: [{ path: 'B.md', from: { parentPath: '根.md', order: 20 }, place: { parentPath: '根.md', order: 0 }, writesParent: false }],
 		});
 		expect(planMove(forest, 'a1.md', 'down')).toEqual({
 			moved: 'a1.md',
 			renumbered: false,
-			writes: [{ path: 'a1.md', place: { parentPath: 'A.md', order: 30 }, writesParent: false }],
+			writes: [{ path: 'a1.md', from: { parentPath: 'A.md', order: 10 }, place: { parentPath: 'A.md', order: 30 }, writesParent: false }],
 		});
 	});
 
@@ -48,9 +48,9 @@ describe('planMove', () => {
 			moved: 'A.md',
 			renumbered: true,
 			writes: [
-				{ path: 'A.md', place: { parentPath: '根.md', order: 20 }, writesParent: false },
-				{ path: 'B.md', place: { parentPath: '根.md', order: 10 }, writesParent: false },
-				{ path: 'C.md', place: { parentPath: '根.md', order: 30 }, writesParent: false },
+				{ path: 'A.md', from: { parentPath: '根.md', order: 10 }, place: { parentPath: '根.md', order: 20 }, writesParent: false },
+				{ path: 'B.md', from: { parentPath: '根.md', order: 20 }, place: { parentPath: '根.md', order: 10 }, writesParent: false },
+				{ path: 'C.md', from: { parentPath: '根.md', order: null }, place: { parentPath: '根.md', order: 30 }, writesParent: false },
 			],
 		});
 	});
@@ -70,13 +70,13 @@ describe('planMove', () => {
 		expect(planMove(forest, 'B.md', 'indent')).toEqual({
 			moved: 'B.md',
 			renumbered: false,
-			writes: [{ path: 'B.md', place: { parentPath: 'A.md', order: 30 }, writesParent: true }],
+			writes: [{ path: 'B.md', from: { parentPath: '根.md', order: 20 }, place: { parentPath: 'A.md', order: 30 }, writesParent: true }],
 		});
 		// b1 と b2 は order を持たないので、order を書かない（消す）。
 		expect(planMove(forest, 'C.md', 'indent')).toEqual({
 			moved: 'C.md',
 			renumbered: false,
-			writes: [{ path: 'C.md', place: { parentPath: 'B.md', order: null }, writesParent: true }],
+			writes: [{ path: 'C.md', from: { parentPath: '根.md', order: null }, place: { parentPath: 'B.md', order: null }, writesParent: true }],
 		});
 	});
 
@@ -89,7 +89,7 @@ describe('planMove', () => {
 		expect(planMove(forest, 'a1.md', 'outdent')).toEqual({
 			moved: 'a1.md',
 			renumbered: false,
-			writes: [{ path: 'a1.md', place: { parentPath: '根.md', order: 15 }, writesParent: true }],
+			writes: [{ path: 'a1.md', from: { parentPath: 'A.md', order: 10 }, place: { parentPath: '根.md', order: 15 }, writesParent: true }],
 		});
 	});
 
@@ -98,9 +98,9 @@ describe('planMove', () => {
 			moved: 'b2x.md',
 			renumbered: true,
 			writes: [
-				{ path: 'b2x.md', place: { parentPath: 'B.md', order: 30 }, writesParent: true },
-				{ path: 'b1.md', place: { parentPath: 'B.md', order: 10 }, writesParent: false },
-				{ path: 'b2.md', place: { parentPath: 'B.md', order: 20 }, writesParent: false },
+				{ path: 'b2x.md', from: { parentPath: 'b2.md', order: 30 }, place: { parentPath: 'B.md', order: 30 }, writesParent: true },
+				{ path: 'b1.md', from: { parentPath: 'B.md', order: null }, place: { parentPath: 'B.md', order: 10 }, writesParent: false },
+				{ path: 'b2.md', from: { parentPath: 'B.md', order: null }, place: { parentPath: 'B.md', order: 20 }, writesParent: false },
 			],
 		});
 	});

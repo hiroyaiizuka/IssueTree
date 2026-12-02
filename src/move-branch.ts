@@ -12,8 +12,7 @@ import {
 	reversals,
 	samePlacementKeys,
 } from './core/move-history';
-import type { ParentLinkForest } from './core/parent-links';
-import { noteName, shortestLink } from './core/vault-links';
+import { type NoteIndex, noteName, shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
 import { TreeView } from './tree-view';
@@ -25,17 +24,16 @@ import { vaultNoteIndex } from './tree-location';
  */
 export function moveBranchCheck(app: App, mover: BranchMover, kind: MoveKind): (checking: boolean) => boolean {
 	return (checking) => {
+		// パネルは組んだ木を持っているので、コマンドの一覧を開くたびに Vault 全体を読み直さない。
 		const view = app.workspace.getActiveViewOfType(TreeView);
-		const file = view ? null : app.workspace.getActiveFile();
-		// コマンドの一覧を開くたびに 4 つとも呼ばれるので、木のノートでなければ Vault 全体を読まない。
-		if (file && !isIssueTreeNote(app.metadataCache.getFileCache(file)?.frontmatter)) return false;
-		const path = view ? view.selectedBranch() : file?.path ?? null;
-		if (path === null || !mover.canMove(path, kind)) return false;
-		if (!checking) {
-			void mover.move(path, kind).then((moved) => {
-				if (moved) view?.showMoved(path);
-			});
+		if (view) {
+			if (!view.canMoveSelected(kind)) return false;
+			if (!checking) void view.moveSelected(kind);
+			return true;
 		}
+		const file = app.workspace.getActiveFile();
+		if (!file || !isIssueTreeNote(app.metadataCache.getFileCache(file)?.frontmatter) || !mover.canMove(file.path, kind)) return false;
+		if (!checking) void mover.move(file.path, kind);
 		return true;
 	};
 }
@@ -80,13 +78,18 @@ export class BranchMover {
 		const { forest } = this.readForest();
 		const plan = planMove(forest, path, kind);
 		if (!plan) return false;
+		// 振り直しを途中で止めて木が崩れないよう、書く前にみな今も木の枝かを確かめる。
+		for (const write of plan.writes) {
+			if (await this.readKeys(write.path)) continue;
+			new Notice(t.moveFailed(noteName(write.path)));
+			return false;
+		}
 		const parentPath = plan.writes[0]?.place.parentPath;
 		if (plan.renumbered && parentPath) new Notice(t.renumbering(plan.writes.length, noteName(parentPath)));
 		const index = vaultNoteIndex(this.app);
 		const changes: NoteChange[] = [];
 		for (const write of plan.writes) {
-			const before = placeIn(forest, write.path);
-			const change = before && await this.writeNote(write.path, (current) => keysAfter(current, write, index), before, write.place);
+			const change = await this.writeNote(write.path, (current) => keysAfter(current, write, index), write.from, write.place, index);
 			if (!change) {
 				new Notice(t.moveFailed(noteName(write.path)));
 				break;
@@ -105,6 +108,7 @@ export class BranchMover {
 			return null;
 		}
 		const steps = reversals(record, direction);
+		const index = vaultNoteIndex(this.app);
 		// 1 枚でも外から書き換わっていたら、どれも書かない（半分だけ戻すと木が崩れる）。
 		for (const step of steps) {
 			const current = await this.readKeys(step.path);
@@ -116,6 +120,7 @@ export class BranchMover {
 				(current) => (samePlacementKeys(current, step.expected) ? step.write.keys : null),
 				step.from,
 				step.write.place,
+				index,
 			);
 			if (!change) return this.stop(t.undoFailed(noteName(step.path)));
 		}
@@ -153,11 +158,12 @@ export class BranchMover {
 		next: (current: PlacementKeys) => PlacementKeys | null,
 		from: ChildPlace,
 		to: ChildPlace,
+		index: NoteIndex,
 	): Promise<NoteChange | null> {
 		const file = this.app.vault.getFileByPath(path);
 		const current = await this.readKeys(path);
 		if (!file || !current || next(current) === null) return null;
-		const cached = this.writes.cachedPlace(this.app, path);
+		const cached = this.writes.cachedPlace(this.app, path, index);
 		let change = null as NoteChange | null;
 		try {
 			await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
@@ -178,18 +184,9 @@ export class BranchMover {
 }
 
 /** 書いた後の `parent` と `order`。親を変えるときだけ、新しい親への一意に解ける最短のリンクを書く。 */
-function keysAfter(current: PlacementKeys, write: PlacementWrite, index: ReturnType<typeof vaultNoteIndex>): PlacementKeys {
+function keysAfter(current: PlacementKeys, write: PlacementWrite, index: NoteIndex): PlacementKeys {
 	return {
 		parent: write.writesParent ? shortestLink(write.place.parentPath, write.path, index) : current.parent,
 		order: write.place.order ?? undefined,
 	};
-}
-
-/** 木の中のそのノートの今の居場所。 */
-function placeIn(forest: ParentLinkForest, path: string): ChildPlace | null {
-	const place = forest.place(path);
-	if (place?.kind !== 'branch') return null;
-	const parentPath = place.trail[place.trail.length - 2]?.path ?? place.tree.rootPath;
-	const self = forest.children(parentPath).find((child) => child.path === path);
-	return self ? { parentPath, order: self.order } : null;
 }

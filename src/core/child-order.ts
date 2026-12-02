@@ -70,11 +70,10 @@ function betweenOrder(before: Sibling | undefined, after: Sibling | undefined): 
 	if (low !== null && high !== null) order = (low + high) / 2;
 	else if (low !== null) order = low + STEP;
 	else if (high !== null) order = high - STEP;
-	if (low !== null && !(order > low)) return null;
-	if (high !== null && !(order < high)) return null;
-	return hasAtMostDecimals(order, MAX_DECIMALS) ? order : null;
-}
-
-function hasAtMostDecimals(value: number, digits: number): boolean {
-	return Number.isFinite(value) && Number(value.toFixed(digits)) === value;
+	// 小数 6 桁に丸めても前後の間に収まる値だけを使う（10.1 と 10.2 の真ん中は 10.15。浮動小数点の誤差を持ち込まない）。
+	const rounded = Number(order.toFixed(MAX_DECIMALS));
+	if (!Number.isFinite(rounded)) return null;
+	if (low !== null && !(rounded > low)) return null;
+	if (high !== null && !(rounded < high)) return null;
+	return rounded;
 }

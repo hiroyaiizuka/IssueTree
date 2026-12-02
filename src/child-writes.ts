@@ -11,18 +11,19 @@ import { readForest, readParentLink, vaultNoteIndex } from './tree-location';
  * cache が最後に書いた居場所に追いついたか、そのどれでもない値を見せた（ほかの誰かが書いた）ら忘れる。
  */
 export class RecentChildWrites {
-	private readonly writes = new Map<string, { place: ChildPlace; stale: Set<string> }>();
+	private readonly writes = new Map<string, RecentWrite>();
 
 	/** 書く直前に呼び、書く前の cache の居場所を受け取る。書いた後に record に渡す。 */
-	cachedPlace(app: App, path: string): string {
-		return cachedPlace(app, path, vaultNoteIndex(app));
+	cachedPlace(app: App, path: string, index: NoteIndex = vaultNoteIndex(app)): string {
+		return cachedPlace(app, path, index);
 	}
 
 	record(path: string, place: ChildPlace, before: string): void {
 		const previous = this.writes.get(path);
 		const stale = previous ? new Set([...previous.stale, placeKey(previous.place)]) : new Set([before]);
-		stale.delete(placeKey(place));
-		this.writes.set(path, { place, stale });
+		// 前に書いた居場所へ戻したとき（A→B→A）は、cache がまだ A を見せていても B を読む前かもしれない。
+		const returned = stale.delete(placeKey(place));
+		this.writes.set(path, { place, stale, returned });
 	}
 
 	/** Vault の木に、このセッションで書いたばかりの居場所を重ねたもの。 */
@@ -42,7 +43,7 @@ export class RecentChildWrites {
 	 */
 	settle(app: App, path: string): void {
 		const write = this.writes.get(path);
-		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)))) this.writes.delete(path);
+		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)), true)) this.writes.delete(path);
 	}
 
 	private forgetSettled(app: App): void {
@@ -50,13 +51,23 @@ export class RecentChildWrites {
 		const index = vaultNoteIndex(app);
 		for (const [path, write] of this.writes) {
 			// 消された・改名されたノートは、もう兄弟ではない。
-			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index))) this.writes.delete(path);
+			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index), false)) this.writes.delete(path);
 		}
 	}
 }
 
-function isSettled(write: { place: ChildPlace; stale: Set<string> }, cached: string): boolean {
-	return cached === placeKey(write.place) || !write.stale.has(cached);
+interface RecentWrite {
+	place: ChildPlace;
+	/** cache がまだ見せうる古い居場所（書く前と、途中で書いた値）。 */
+	stale: Set<string>;
+	/** 前に書いた居場所へ戻した。cache が同じ値を見せても、changed が来るまでは追いついたと見なさない。 */
+	returned: boolean;
+}
+
+/** cache が書いた居場所に追いついたか、ほかの誰かが別の値を書いた。onChanged はそのノートの changed で呼んだとき。 */
+function isSettled(write: RecentWrite, cached: string, onChanged: boolean): boolean {
+	if (cached === placeKey(write.place)) return onChanged || !write.returned;
+	return !write.stale.has(cached);
 }
 
 function placeKey(place: ChildPlace): string {

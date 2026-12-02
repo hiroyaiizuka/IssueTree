@@ -79,6 +79,8 @@ describe('insertOrder', () => {
 			{ path: 'n2', order: 30 },
 		]);
 		expect(insertOrder(at(1, 7, 1.00001), 1)).toEqual([{ path: 'n1', order: 1.000005 }]);
+		// 浮動小数点の真ん中は 10.149999999999999 だが、6 桁に丸めた 10.15 が間に収まる。
+		expect(insertOrder(at(10.1, 7, 10.2), 1)).toEqual([{ path: 'n1', order: 10.15 }]);
 	});
 
 	it('keeps the order apart after many moves into the same gap', () => {

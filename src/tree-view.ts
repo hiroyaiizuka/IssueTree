@@ -14,7 +14,7 @@ import {
 	type ViewStateResult,
 	type WorkspaceLeaf,
 } from 'obsidian';
-import type { MoveKind } from './core/branch-moves';
+import { type MoveKind, planMove } from './core/branch-moves';
 import { type HitKeys, readHitKeys, type Verdict } from './core/hit-keys';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import { isRecord, type LongformIndex } from './core/longform-index';
@@ -84,7 +84,8 @@ export class TreeView extends ItemView {
 	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions, private readonly mover: BranchMover) {
 		super(leaf);
 		this.scope = new Scope(this.app.scope);
-		const keys: [Modifier[], string, () => void][] = [
+		// run が false を返したキーは受けない（ふだんの動きのまま）。
+		const keys: [Modifier[], string, () => boolean | void][] = [
 			[[], 'ArrowUp', () => this.step('up')],
 			[[], 'ArrowDown', () => this.step('down')],
 			[[], 'Home', () => this.step('first')],
@@ -94,8 +95,8 @@ export class TreeView extends ItemView {
 			[[], 'ArrowRight', () => this.setCollapsed(this.selected, false)],
 			[['Alt'], 'ArrowUp', () => void this.moveSelected('up')],
 			[['Alt'], 'ArrowDown', () => void this.moveSelected('down')],
-			[[], 'Tab', () => void this.moveSelected('indent')],
-			[['Shift'], 'Tab', () => void this.moveSelected('outdent')],
+			[[], 'Tab', () => this.indentKey('indent')],
+			[['Shift'], 'Tab', () => this.indentKey('outdent')],
 			[['Mod'], 'z', () => void this.undo('undo')],
 			[['Mod', 'Shift'], 'z', () => void this.undo('redo')],
 			[['Mod', 'Shift'], 'Z', () => void this.undo('redo')],
@@ -104,8 +105,7 @@ export class TreeView extends ItemView {
 			this.scope.register(modifiers, key, (event) => {
 				// パネルのボタン（取り込む・親を付ける）に移ったフォーカスでは、Enter と Tab をふだんどおりに効かせる。
 				if (event.target instanceof Element && event.target.closest('button, input, textarea, select')) return true;
-				run();
-				return false;
+				return run() === false;
 			});
 		}
 	}
@@ -135,9 +135,16 @@ export class TreeView extends ItemView {
 		await super.setState(state, result);
 	}
 
-	/** コマンドから動かすときの枝：パネルで選んでいて、今も行が見えている枝。 */
-	selectedBranch(): string | null {
-		return this.movable && this.selected !== null && this.rows.has(this.selected) ? this.selected : null;
+	/** 動かす枝：パネルで選んでいて、今も行が見えている（折りたたまれた中にない）枝。 */
+	private selectedBranch(): string | null {
+		const path = this.selected;
+		return this.movable && path !== null && visibleRows(this.shown, this.collapsed).includes(path) ? path : null;
+	}
+
+	/** コマンドを出すか。パネルが組んだ木で決める（コマンドの一覧を開くたびに Vault を読み直さない）。 */
+	canMoveSelected(kind: MoveKind): boolean {
+		const path = this.selectedBranch();
+		return path !== null && this.forest !== null && planMove(this.forest, path, kind) !== null;
 	}
 
 	async onOpen(): Promise<void> {
@@ -407,8 +414,15 @@ export class TreeView extends ItemView {
 		this.select(this.rows.has(path) ? path : null);
 	}
 
-	/** Alt+↑↓・Tab・Shift+Tab。動かした枝は選んだまま、新しい位置で見せる。 */
-	private async moveSelected(kind: MoveKind): Promise<void> {
+	/** 動かせる木を出していないとき（親の無い枝）は Tab を受けず、パネルのボタンへフォーカスを移せるようにする。 */
+	private indentKey(kind: 'indent' | 'outdent'): boolean {
+		if (!this.movable) return false;
+		void this.moveSelected(kind);
+		return true;
+	}
+
+	/** Alt+↑↓・Tab・Shift+Tab とコマンド。動かした枝は選んだまま、新しい位置で見せる。 */
+	async moveSelected(kind: MoveKind): Promise<void> {
 		const path = this.selectedBranch();
 		if (path === null || !(await this.mover.move(path, kind))) return;
 		this.showMoved(path);
@@ -420,7 +434,7 @@ export class TreeView extends ItemView {
 	}
 
 	/** 書いたばかりの値を重ねた木で、待たずに描き直す（cache が追いつくのを待たない）。 */
-	showMoved(path: string): void {
+	private showMoved(path: string): void {
 		this.selected = this.revealing = path;
 		this.refreshSoon.cancel();
 		this.forest = null;
