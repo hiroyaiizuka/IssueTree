@@ -235,6 +235,15 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
         )
       })
 
+    // The metadata cache reads the vault after layout-ready. A test that reads frontmatter before it has
+    // read every note (an import preview, say) sees half a vault, and the preview no longer matches when
+    // the import re-reads it.
+    await page.waitForFunction(
+      () => window.app.vault.getMarkdownFiles().every((file) => window.app.metadataCache.getFileCache(file) !== null),
+      undefined,
+      { timeout: READY_TIMEOUT_MS },
+    )
+
     return { page, vaultDir, home: options.home, launchedAt, errors, consoleLines, close }
   } catch (error) {
     await close()
