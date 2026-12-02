@@ -219,3 +219,32 @@
 	font-size: var(--font-ui-small);
 	word-break: break-all;
 }
+
+/* 折りたたみの三角。子の無い枝にも同じ幅の空きを置き、番号の位置をそろえる。折りたたむと右を向く。 */
+.issue-tree-view .issue-tree-collapse {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: var(--size-4-4);
+	padding: 0;
+	margin-inline-end: var(--size-2-1);
+	color: var(--text-faint);
+}
+
+.issue-tree-view .issue-tree-collapse svg {
+	transition: transform 100ms ease-in-out;
+}
+
+.issue-tree-view .issue-tree-collapse.is-collapsed svg {
+	transform: rotate(calc(var(--direction) * -90deg));
+}
+
+.issue-tree-view .issue-tree-branch.is-collapsed > .tree-item-children {
+	display: none;
+}
+
+/* キーで選んでいる枝。パネルが前にある（キーが効く）ときだけ枠を出す。 */
+.workspace-leaf.mod-active .issue-tree-view .issue-tree-branch-self.issue-tree-selected {
+	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}

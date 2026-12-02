@@ -1,9 +1,9 @@
-import { type App, type CachedMetadata, getLinkpath, type TFile } from 'obsidian';
-import { numericOrder } from './core/child-order';
+import { type App, type CachedMetadata, getFrontMatterInfo, getLinkpath, parseYaml, type TFile } from 'obsidian';
+import { type ChildPlace, numericOrder } from './core/child-order';
 import { type IssueTree, isIssueTreeNote } from './core/issue-tree';
-import { type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
+import { isRecord, type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
 import { buildForest, type NotePlace, type ParentLink, type ParentLinkForest, type TreeNote } from './core/parent-links';
-import { indexNotes, isAmbiguousLink, type NoteIndex } from './core/vault-links';
+import { indexNotes, isAmbiguousLink, type NoteIndex, noteName } from './core/vault-links';
 
 // metadata cache から親リンクの木を組む薄い層。読むだけで、ファイルは書き換えない。
 
@@ -39,15 +39,35 @@ export function treeSignature(cache: CachedMetadata | null): string | null {
 	return JSON.stringify([type, root, order, parent, longform]);
 }
 
-/** Vault の `type: issue-tree` のノートから組んだ木と、組んだときのノートごとの treeSignature。 */
-export function readForest(app: App): { forest: ParentLinkForest; signatures: Map<string, string> } {
-	const vault = vaultNoteIndex(app);
+/**
+ * Vault の `type: issue-tree` のノートから組んだ木と、組んだときのノートごとの treeSignature。
+ * recent（パス → このセッションで書いたばかりの居場所）があれば、cache より優先する（cache がまだ読んでいない作ったばかりのノートも入れる）。
+ */
+export function readForest(
+	app: App,
+	recent: ReadonlyMap<string, ChildPlace> = new Map(),
+	vault: NoteIndex = vaultNoteIndex(app),
+): { forest: ParentLinkForest; signatures: Map<string, string> } {
 	const signatures = new Map<string, string>();
 	const notes = app.vault.getMarkdownFiles().flatMap((file): TreeNote[] => {
 		const cache = app.metadataCache.getFileCache(file);
 		const signature = treeSignature(cache);
 		if (signature !== null) signatures.set(file.path, signature);
 		const frontmatter = cache?.frontmatter;
+		const written = recent.get(file.path);
+		// cache が frontmatter を見せていない（作ったばかり・書いた直後）ノートも入れる。読み直して木のノートでなくなったものは入れない。
+		if (written && (!frontmatter || isIssueTreeNote(frontmatter))) {
+			const parent = readParentLink(app, file, cache, vault);
+			return [{
+				path: file.path,
+				root: false,
+				order: written.order,
+				// 親を変えずに order だけ書いたノートは、今のリンク（あいまいかどうか）をそのまま使う。書いたリンクは一意に解ける。
+				parent: parent.kind === 'link' && parent.resolvedPath === written.parentPath
+					? parent
+					: { kind: 'link', link: noteName(written.parentPath), resolvedPath: written.parentPath, ambiguous: false },
+			}];
+		}
 		if (!isIssueTreeNote(frontmatter)) return [];
 		return [{
 			path: file.path,
@@ -57,6 +77,16 @@ export function readForest(app: App): { forest: ParentLinkForest; signatures: Ma
 		}];
 	});
 	return { forest: buildForest(notes), signatures };
+}
+
+/** ファイルの中身から読んだ frontmatter。cache は書いた後に遅れるので、書く直前の確かめに使う。読めなければ null。 */
+export async function readDiskFrontmatter(app: App, file: TFile): Promise<Record<string, unknown> | null> {
+	try {
+		const frontmatter: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
+		return isRecord(frontmatter) ? frontmatter : null;
+	} catch {
+		return null;
+	}
 }
 
 /** そのノートの木の中での居場所。`type: issue-tree` でないノートでは null。 */

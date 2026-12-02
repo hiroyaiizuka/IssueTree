@@ -1,11 +1,10 @@
-import { type App, type FuzzyMatch, FuzzySuggestModal, getFrontMatterInfo, Notice, parseYaml, type TFile } from 'obsidian';
-import { isIssueTreeNote } from './core/issue-tree';
-import { isRecord } from './core/longform-index';
+import { type App, type FuzzyMatch, FuzzySuggestModal, Notice, type TFile } from 'obsidian';
+import { isBranchNote } from './core/issue-tree';
 import { canAttachParent, type ParentChoice, parentChoices } from './core/parent-links';
 import { shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
-import { notePlace, readForest, readParentLink, vaultNoteIndex } from './tree-location';
+import { notePlace, readDiskFrontmatter, readParentLink, vaultNoteIndex } from './tree-location';
 
 /** コマンド attach-parent の checkCallback。「親の無い枝」か「親があいまい」の枝を開いているときだけ出す。 */
 export function attachParentCheck(app: App, writes: RecentChildWrites): (checking: boolean) => boolean {
@@ -26,7 +25,7 @@ export function openAttachParent(app: App, writes: RecentChildWrites, file: TFil
 	const vault = vaultNoteIndex(app);
 	const parent = readParentLink(app, file, app.metadataCache.getFileCache(file), vault);
 	const current = parent.kind === 'link' ? parent.resolvedPath : null;
-	const choices = parentChoices(readForest(app).forest.trees, file.path);
+	const choices = parentChoices(writes.readForest(app).forest.trees, file.path);
 	// 今 Obsidian が解いている親を先頭に置き、選ばれた状態で開く。
 	choices.sort((a, b) => Number(b.path === current) - Number(a.path === current));
 	new AttachParentModal(app, writes, file, choices, current).open();
@@ -75,7 +74,7 @@ class AttachParentModal extends FuzzySuggestModal<ParentChoice> {
  */
 async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPath: string): Promise<void> {
 	// 画面を開いた後に木が変わっていてもよいよう、選んだ時点の木で確かめ直す（自分や子孫を親にしない）。
-	const { forest } = readForest(app);
+	const { forest } = writes.readForest(app);
 	const parent = app.vault.getFileByPath(parentPath);
 	if (!parent || !parentChoices(forest.trees, file.path).some((choice) => choice.path === parentPath)) {
 		new Notice(t.attachChanged);
@@ -85,36 +84,34 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	const current = readParentLink(app, file, app.metadataCache.getFileCache(file), vault);
 	const sameParent = current.kind === 'link' && current.resolvedPath === parentPath;
 	const link = shortestLink(parentPath, file.path, vault);
-	const appended = sameParent ? null : writes.appendOrder(app, forest, parentPath, file.path);
+	const appended = sameParent ? null : writes.appendOrder(forest, parentPath, file.path);
 	const before = writes.cachedPlace(app, file.path);
 	let written = false;
+	let undoRecord: (() => void) | null = null;
 	try {
 		// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。processFrontMatter は何も変えなくても
 		// ファイルを書き直すので、書かないノートは先に読んで外す。
-		const onDisk: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
-		if (!isRecord(onDisk) || !canAttach(onDisk)) throw new Error('not an issue-tree branch any more');
+		if (!isBranchNote(await readDiskFrontmatter(app, file))) throw new Error('not an issue-tree branch any more');
 		await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-			if (!canAttach(frontmatter)) return;
+			if (!isBranchNote(frontmatter)) return;
 			frontmatter.parent = link;
 			if (!sameParent) {
 				if (appended === null) delete frontmatter.order;
 				else frontmatter.order = appended;
+				// ファイルに書く前に覚える（書いている間は cache がそのノートの frontmatter を見せず、木から一瞬消えるため）。
+				// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない。
+				undoRecord = writes.record(file.path, { parentPath, order: appended }, [before]);
 			}
 			written = true;
 		});
 	} catch (error) {
 		console.error(`IssueTree: could not attach ${file.path}`, error);
+		(undoRecord as (() => void) | null)?.();
 		written = false;
 	}
 	if (!written) {
 		new Notice(t.attachFailed(file.basename));
 		return;
 	}
-	// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない（cache が書く前と同じまま、忘れる時が来ない）。
-	if (!sameParent) writes.record(file.path, { parentPath, order: appended }, before);
 	new Notice(t.attached(file.basename, parent.basename));
-}
-
-function canAttach(frontmatter: Record<string, unknown>): boolean {
-	return isIssueTreeNote(frontmatter) && frontmatter.root !== true;
 }
