@@ -26,7 +26,7 @@ export interface ChildQuestionName {
  * Vault のどこかに同じ名前（大文字と小文字・NFC と NFD の違いは同じとみなす）があれば true を返す。
  */
 export function childQuestionName(question: string, isTaken: (name: string) => boolean): ChildQuestionName {
-	const text = question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' ');
+	const text = withoutControlCharacters(question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' '));
 	for (let n = 1; ; n++) {
 		const suffix = n === 1 ? '' : ` ${n}`;
 		const name = `${QUESTION_PREFIX}${fitQuestion(text, suffix)}${suffix}`;
@@ -51,6 +51,14 @@ function fitQuestion(text: string, suffix: string): string {
 		charsLeft -= chars;
 	}
 	return fitted.replace(/^[\s.]+|[\s.]+$/g, '') || EMPTY_QUESTION;
+}
+
+/** 貼り付けたタブなどの制御文字も、ファイル名に使えない OS があるので空白にする。 */
+function withoutControlCharacters(text: string): string {
+	return Array.from(text, (char) => {
+		const code = char.codePointAt(0) ?? 0;
+		return code < 0x20 || code === 0x7f ? ' ' : char;
+	}).join('');
 }
 
 function byteLength(text: string): number {

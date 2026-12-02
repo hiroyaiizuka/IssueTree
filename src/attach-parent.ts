@@ -2,7 +2,7 @@ import { type App, type FuzzyMatch, FuzzySuggestModal, getFrontMatterInfo, Notic
 import { numericOrder } from './core/child-order';
 import { isIssueTreeNote } from './core/issue-tree';
 import { isRecord } from './core/longform-index';
-import { type OrphanReason, type ParentChoice, parentChoices } from './core/parent-links';
+import { canAttachParent, type ParentChoice, parentChoices } from './core/parent-links';
 import { shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
@@ -12,14 +12,18 @@ import { notePlace, readForest, readParentLink, vaultNoteIndex } from './tree-lo
 export function attachParentCheck(app: App, writes: RecentChildWrites): (checking: boolean) => boolean {
 	return (checking) => {
 		const file = app.workspace.getActiveFile();
-		if (!file || !needsParent(app, file)) return false;
+		if (!file || !canAttachParent(notePlace(app, file))) return false;
 		if (!checking) openAttachParent(app, writes, file);
 		return true;
 	};
 }
 
-/** パネルの「親の無い枝」の表示から打つ。 */
+/** パネルの「親の無い枝」の表示と「親があいまい」の印から打つ。 */
 export function openAttachParent(app: App, writes: RecentChildWrites, file: TFile): void {
+	if (!canAttachParent(notePlace(app, file))) {
+		new Notice(t.attachNotNeeded(file.basename));
+		return;
+	}
 	const vault = vaultNoteIndex(app);
 	const parent = readParentLink(app, file, app.metadataCache.getFileCache(file), vault);
 	const current = parent.kind === 'link' ? parent.resolvedPath : null;
@@ -27,20 +31,6 @@ export function openAttachParent(app: App, writes: RecentChildWrites, file: TFil
 	// 今 Obsidian が解いている親を先頭に置き、選ばれた状態で開く。
 	choices.sort((a, b) => Number(b.path === current) - Number(a.path === current));
 	new AttachParentModal(app, writes, file, choices, current).open();
-}
-
-/**
- * 自分の `parent` が原因で木に着かない枝と、親があいまいな枝。祖先が親の無い枝なだけのノートは外す
- * （自分の `parent` は正しいので、書き換えると祖先から離れてしまう。直すのは祖先）。
- */
-function needsParent(app: App, file: TFile): boolean {
-	const place = notePlace(app, file);
-	if (place?.kind === 'orphan') return canAttachOrphan(place.reason);
-	return place?.kind === 'branch' && place.trail[place.trail.length - 1]?.ambiguousParent === true;
-}
-
-export function canAttachOrphan(reason: OrphanReason): boolean {
-	return reason.kind !== 'orphan-ancestor';
 }
 
 /** 木のノートを選ぶ画面。選んだときだけ、開いているノート 1 枚の `parent` と `order` を書く。 */
@@ -125,7 +115,8 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 		new Notice(t.attachFailed(file.basename));
 		return;
 	}
-	writes.record(file.path, { parentPath, order }, before);
+	// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない（cache が書く前と同じまま、忘れる時が来ない）。
+	if (!sameParent) writes.record(file.path, { parentPath, order }, before);
 	new Notice(t.attached(file.basename, parent.basename));
 }
 

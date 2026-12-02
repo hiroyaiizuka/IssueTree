@@ -46,7 +46,8 @@ const en = {
 	orphanAncestor: (name: string) => `Its ancestor "${name}" is a branch without a parent. Open it to see why.`,
 	orphanImportHint: 'This note is a Longform index or is listed in one. Import that tree to make it an issue tree.',
 	ambiguousParent: 'Ambiguous parent',
-	ambiguousParentHint: 'More than one note in the vault has the parent\'s name. Click to attach a parent.',
+	ambiguousParentHint: 'More than one note in the vault has the parent\'s name.',
+	ambiguousParentAction: 'Click to attach a parent.',
 	addChildQuestion: 'Add a question as a child',
 	addChildTo: (name: string) => `Add a question under "${name}"`,
 	addChildUnder: (name: string) => `Creates a note in the same folder as "${name}", as its child. No other note changes.`,
@@ -66,6 +67,7 @@ const en = {
 	attached: (name: string, parent: string) => `"${name}" is now a child of "${parent}".`,
 	attachChanged: 'The tree changed, so nothing was written. Run the command again.',
 	attachFailed: (name: string) => `Could not write the parent of "${name}".`,
+	attachNotNeeded: (name: string) => `"${name}" has a parent that leads to a root without doubt, or only an ancestor is missing one, so nothing was opened.`,
 };
 
 const ja: typeof en = {
@@ -114,7 +116,8 @@ const ja: typeof en = {
 	orphanAncestor: (name: string) => `祖先の「${name}」が親の無い枝です。開くと理由が出ます。`,
 	orphanImportHint: 'このノートは Longform の索引か、その scenes に載っています。その木を取り込むと、イシューツリーになります。',
 	ambiguousParent: '親があいまい',
-	ambiguousParentHint: 'parent と同じ名前のノートが Vault に 2 枚以上あります。押すと親を付け直せます。',
+	ambiguousParentHint: 'parent と同じ名前のノートが Vault に 2 枚以上あります。',
+	ambiguousParentAction: '押すと親を付け直せます。',
 	addChildQuestion: '問いを子として足す',
 	addChildTo: (name: string) => `「${name}」の子として問いを足す`,
 	addChildUnder: (name: string) => `「${name}」と同じフォルダに、その子として新しいノートを作ります。ほかのノートは変えません。`,
@@ -134,6 +137,7 @@ const ja: typeof en = {
 	attached: (name: string, parent: string) => `「${name}」を「${parent}」の子にしました。`,
 	attachChanged: '木が変わったので、何も書きませんでした。もう一度打ってください。',
 	attachFailed: (name: string) => `「${name}」の親を書けませんでした。`,
+	attachNotNeeded: (name: string) => `「${name}」の parent は根に着くか、親の無いのは祖先なので、開きませんでした。`,
 };
 
 export const t = getLanguage().startsWith('ja') ? ja : en;

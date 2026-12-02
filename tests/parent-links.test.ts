@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueTreeNode } from '../src/core/issue-tree';
-import { buildForest, type ParentLink, parentChoices, type TreeNote } from '../src/core/parent-links';
+import { buildForest, canAttachParent, type ParentLink, parentChoices, type TreeNote } from '../src/core/parent-links';
 
 const root = (path: string): TreeNote => ({ path, root: true, order: null, parent: { kind: 'none' } });
 
@@ -187,5 +187,41 @@ describe('parentChoices', () => {
 	it('leaves out the note itself and its descendants', () => {
 		expect(trails('t/問い - 1.md')).toEqual(['根', '根 › 枝A', '根 › 枝B', '別の根']);
 		expect(trails('t/枝A.md')).toEqual(['根', '根 › 枝B', '別の根']);
+	});
+});
+
+describe('canAttachParent', () => {
+	const forest = buildForest([
+		root('t/根.md'),
+		branch('t/枝A.md', 't/根.md', 10),
+		branch('t/あいまい.md', 't/枝A.md', null, true),
+		withParent('t/迷子.md', { kind: 'none' }),
+		branch('t/迷子の子.md', 't/迷子.md'),
+		branch('t/取り違え.md', 't/迷子.md', null, true),
+		withParent('t/解けない.md', { kind: 'link', link: '無い', resolvedPath: null, ambiguous: false }),
+	]);
+	const can = (path: string) => canAttachParent(forest.place(path));
+
+	it('offers it on a branch whose own parent is the problem', () => {
+		expect(can('t/迷子.md')).toBe(true);
+		expect(can('t/解けない.md')).toBe(true);
+	});
+
+	it('offers it on a branch on a tree whose parent is ambiguous', () => {
+		expect(can('t/あいまい.md')).toBe(true);
+	});
+
+	it('leaves out a note whose own parent is fine and only an ancestor has none', () => {
+		expect(can('t/迷子の子.md')).toBe(false);
+	});
+
+	it('offers it when the note has an ambiguous parent under a missing ancestor, since the link may have gone to the wrong note', () => {
+		expect(can('t/取り違え.md')).toBe(true);
+	});
+
+	it('leaves out roots, branches with a clear parent, and notes outside every tree', () => {
+		expect(can('t/根.md')).toBe(false);
+		expect(can('t/枝A.md')).toBe(false);
+		expect(can('無い.md')).toBe(false);
 	});
 });

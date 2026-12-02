@@ -73,6 +73,10 @@ describe('childQuestionName', () => {
 		expect(nameOf('a\u00A0b\u202Fc')).toBe('問い - a b c');
 	});
 
+	it('turns control characters, such as a pasted tab, into spaces', () => {
+		expect(nameOf('理由\tは\u0000か\u007f')).toBe('問い - 理由 は か');
+	});
+
 	it('trims a space left at the cut', () => {
 		expect(nameOf(`${'a'.repeat(79)} b`)).toBe(`問い - ${'a'.repeat(79)}`);
 	});

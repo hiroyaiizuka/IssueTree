@@ -126,6 +126,16 @@ export function buildForest(notes: readonly TreeNote[]): ParentLinkForest {
 	return { trees, place, children: (path) => childrenOf.get(path) ?? [] };
 }
 
+/**
+ * 「親を付ける」を出す居場所：自分の `parent` が原因で根に着かない枝と、親があいまいな枝。
+ * 祖先が親の無い枝なだけのノートは外す（自分の `parent` は正しく、書き換えると祖先から離れる。直すのは祖先）。
+ * ただし自分の `parent` があいまいなら、Obsidian が別の同じ名前のノートに解いたのが原因でありうるので出す。
+ */
+export function canAttachParent(place: NotePlace | null): boolean {
+	if (place?.kind === 'orphan') return place.reason.kind !== 'orphan-ancestor' || place.node.ambiguousParent === true;
+	return place?.kind === 'branch' && place.trail[place.trail.length - 1]?.ambiguousParent === true;
+}
+
 /** 「親を付ける」で選べる親：木に載っている根と枝。 */
 export interface ParentChoice {
 	path: string;

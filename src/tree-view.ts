@@ -1,8 +1,7 @@
 import { type App, debounce, ItemView, Keymap, Notice, type PaneType, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import type { LongformIndex } from './core/longform-index';
-import type { OrphanReason, ParentLinkForest } from './core/parent-links';
-import { canAttachOrphan } from './attach-parent';
+import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
 import { t } from './strings';
 import { longformIndexFor, readForest, readLongformIndexes, treeSignature } from './tree-location';
 
@@ -176,7 +175,7 @@ export class TreeView extends ItemView {
 		const box = this.contentEl.createDiv({ cls: 'issue-tree-orphan' });
 		box.createDiv({ cls: 'issue-tree-orphan-title', text: t.orphanTitle });
 		box.createDiv({ cls: 'issue-tree-orphan-reason', text: orphanReasonText(reason) });
-		if (canAttachOrphan(reason)) box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
+		if (canAttachParent({ kind: 'orphan', reason, node })) box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
 		if (importable) this.renderImportHint(box);
 		// 親の無い枝は木に入っていないので、子を足す「＋」を出さない。
 		this.renderBranches([node], node, false);
@@ -203,8 +202,13 @@ export class TreeView extends ItemView {
 				self.createSpan({ cls: 'issue-tree-number', text: number });
 				self.createSpan({ cls: 'tree-item-inner issue-tree-name', text: node.name });
 				if (node.ambiguousParent) {
-					// 押すと「親を付ける」（今解けている親が選ばれた状態で開く）。
-					self.createSpan({ cls: 'issue-tree-ambiguous', text: t.ambiguousParent, attr: { title: t.ambiguousParentHint } });
+					// 木に載っている枝の印は、押すと「親を付ける」（今解けている親が選ばれた状態で開く）。
+					// 親の無い枝の下の印は押せない（祖先を直すのが先）。
+					self.createSpan({
+						cls: addable ? 'issue-tree-ambiguous issue-tree-attach-mark' : 'issue-tree-ambiguous',
+						text: t.ambiguousParent,
+						attr: { title: addable ? `${t.ambiguousParentHint} ${t.ambiguousParentAction}` : t.ambiguousParentHint },
+					});
 				}
 				if (addable) addChildButton(self, node.name, node.path);
 				if (node.children.length > 0) {
@@ -233,8 +237,10 @@ export class TreeView extends ItemView {
 			new Notice(t.missingNote(name));
 			return;
 		}
-		if (target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
-		else if (target?.closest('.issue-tree-ambiguous')) this.actions.attachParentOf(file);
+		// 中クリックや Mod クリックは、どこを押してもノートを開く（行と同じ）。
+		const plain = paneType === false;
+		if (plain && target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
+		else if (plain && target?.closest('.issue-tree-attach-mark')) this.actions.attachParentOf(file);
 		else void this.app.workspace.getLeaf(paneType).openFile(file);
 	}
 }

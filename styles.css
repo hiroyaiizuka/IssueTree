@@ -34,7 +34,6 @@
 
 .issue-tree-view .issue-tree-ambiguous {
 	flex-shrink: 0;
-	cursor: var(--cursor);
 	margin-inline-start: var(--size-4-2);
 	color: var(--text-warning);
 	font-size: var(--font-ui-smaller);
@@ -90,6 +89,10 @@
 
 .issue-tree-view .issue-tree-branch-self:hover .issue-tree-add-child {
 	color: var(--text-muted);
+}
+
+.issue-tree-view .issue-tree-attach-mark {
+	cursor: var(--cursor);
 }
 
 .issue-tree-view .issue-tree-attach-button {
