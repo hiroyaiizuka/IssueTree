@@ -20,7 +20,6 @@ import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import { isRecord, type LongformIndex } from './core/longform-index';
 import { ancestorsOf, nextRow, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
-import { noteName } from './core/vault-links';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
 import { longformIndexFor, readLongformIndexes, treeSignature } from './tree-location';
@@ -151,7 +150,7 @@ export class TreeView extends ItemView {
 		const path = this.selectedBranch();
 		if (path === null) return false;
 		// 外の変更で組み直しを待っている間も、コマンドを落とさない（組み直しは refresh に任せ、this.forest は変えない）。
-		return planMove(this.forest ?? this.mover.readForest().forest, path, kind) !== null;
+		return this.forest ? planMove(this.forest, path, kind) !== null : this.mover.canMove(path, kind);
 	}
 
 	async onOpen(): Promise<void> {
@@ -441,12 +440,7 @@ export class TreeView extends ItemView {
 
 	/** 取り消すのは、今出している木の中の移動だけ（見えない木のノートを書き換えない）。 */
 	private async undo(direction: 'undo' | 'redo'): Promise<void> {
-		const next = this.mover.nextMoved(direction);
-		if (next !== null && !this.rows.has(next)) {
-			new Notice(t.undoInOtherTree(noteName(next)));
-			return;
-		}
-		const path = await this.mover.undo(direction);
+		const path = await this.mover.undo(direction, (moved) => this.rows.has(moved));
 		if (path !== null) this.showMoved(path);
 	}
 

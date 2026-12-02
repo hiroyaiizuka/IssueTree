@@ -75,14 +75,12 @@ export class BranchMover {
 		return this.enqueue(() => this.runMove(path, kind));
 	}
 
-	/** 次に取り消す（やり直す）移動で動いた枝のパス。 */
-	nextMoved(direction: 'undo' | 'redo'): string | null {
-		return (direction === 'undo' ? this.history.nextUndo() : this.history.nextRedo())?.moved ?? null;
-	}
-
-	/** 取り消した（やり直した）移動で動いた枝のパス。取り消せなければ null。 */
-	undo(direction: 'undo' | 'redo'): Promise<string | null> {
-		return this.enqueue(() => this.runUndo(direction));
+	/**
+	 * 取り消した（やり直した）移動で動いた枝のパス。取り消せなければ null。shown は、その枝が今パネルに出ている木にあるか
+	 * （前の移動を書き終えてから確かめる。見えない木のノートは書き換えない）。
+	 */
+	undo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<string | null> {
+		return this.enqueue(() => this.runUndo(direction, shown));
 	}
 
 	private enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -123,10 +121,14 @@ export class BranchMover {
 		return changes.length > 0;
 	}
 
-	private async runUndo(direction: 'undo' | 'redo'): Promise<string | null> {
+	private async runUndo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<string | null> {
 		const record = direction === 'undo' ? this.history.nextUndo() : this.history.nextRedo();
 		if (!record) {
 			new Notice(direction === 'undo' ? t.nothingToUndo : t.nothingToRedo);
+			return null;
+		}
+		if (!shown(record.moved)) {
+			new Notice(t.undoInOtherTree(noteName(record.moved)));
 			return null;
 		}
 		const steps = reversals(record, direction);

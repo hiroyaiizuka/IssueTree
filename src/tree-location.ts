@@ -46,8 +46,8 @@ export function treeSignature(cache: CachedMetadata | null): string | null {
 export function readForest(
 	app: App,
 	recent: ReadonlyMap<string, ChildPlace> = new Map(),
+	vault: NoteIndex = vaultNoteIndex(app),
 ): { forest: ParentLinkForest; signatures: Map<string, string> } {
-	const vault = vaultNoteIndex(app);
 	const signatures = new Map<string, string>();
 	const notes = app.vault.getMarkdownFiles().flatMap((file): TreeNote[] => {
 		const cache = app.metadataCache.getFileCache(file);

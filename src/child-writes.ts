@@ -37,7 +37,15 @@ export class RecentChildWrites {
 	/** before は recordWrite のとおり。返す関数は、書けなかったときに覚える前へ戻す。 */
 	record(path: string, place: ChildPlace, before: readonly string[]): () => void {
 		const previous = this.writes.get(path);
-		const write = recordWrite(previous, place, before, Date.now());
+		this.remember(path, recordWrite(previous, place, before, Date.now()));
+		return () => {
+			if (previous) this.remember(path, previous);
+			else this.writes.delete(path);
+		};
+	}
+
+	/** 覚え、最後に書いてから SETTLE_AFTER が経ったら忘れて知らせる。 */
+	private remember(path: string, write: RecentWrite): void {
 		this.writes.set(path, write);
 		window.clearTimeout(this.timers.get(path));
 		this.timers.set(path, window.setTimeout(() => {
@@ -45,17 +53,14 @@ export class RecentChildWrites {
 			if (this.writes.get(path) !== write) return;
 			this.writes.delete(path);
 			for (const listener of this.expired) listener();
-		}, SETTLE_AFTER + 1));
-		return () => {
-			if (previous) this.writes.set(path, previous);
-			else this.writes.delete(path);
-		};
+		}, Math.max(0, write.at + SETTLE_AFTER + 1 - Date.now())));
 	}
 
 	/** Vault の木に、このセッションで書いたばかりの居場所を重ねたもの。 */
 	readForest(app: App): ReturnType<typeof readForest> {
-		this.forgetSettled(app);
-		return readForest(app, new Map([...this.writes].map(([path, { place }]) => [path, place])));
+		const index = vaultNoteIndex(app);
+		this.forgetSettled(app, index);
+		return readForest(app, new Map([...this.writes].map(([path, { place }]) => [path, place])), index);
 	}
 
 	/** parentPath の子の末尾に入れる `order`（null なら書かない）。forest は readForest で組んだもの。except は動かすノート自身。 */
@@ -69,9 +74,8 @@ export class RecentChildWrites {
 		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)), Date.now())) this.writes.delete(path);
 	}
 
-	private forgetSettled(app: App): void {
+	private forgetSettled(app: App, index: NoteIndex): void {
 		if (this.writes.size === 0) return;
-		const index = vaultNoteIndex(app);
 		for (const [path, write] of this.writes) {
 			// 消された・改名されたノートは、もう兄弟ではない。
 			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index), Date.now())) this.writes.delete(path);
