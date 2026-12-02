@@ -1,5 +1,4 @@
 import { type App, type FuzzyMatch, FuzzySuggestModal, getFrontMatterInfo, Notice, parseYaml, type TFile } from 'obsidian';
-import { numericOrder } from './core/child-order';
 import { isIssueTreeNote } from './core/issue-tree';
 import { isRecord } from './core/longform-index';
 import { canAttachParent, type ParentChoice, parentChoices } from './core/parent-links';
@@ -88,7 +87,6 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	const link = shortestLink(parentPath, file.path, vault);
 	const appended = sameParent ? null : writes.appendOrder(app, forest, parentPath, file.path);
 	const before = writes.cachedPlace(app, file.path);
-	let order: number | null = null;
 	let written = false;
 	try {
 		// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。processFrontMatter は何も変えなくても
@@ -98,10 +96,7 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 		await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 			if (!canAttach(frontmatter)) return;
 			frontmatter.parent = link;
-			if (sameParent) {
-				order = numericOrder(frontmatter.order);
-			} else {
-				order = appended;
+			if (!sameParent) {
 				if (appended === null) delete frontmatter.order;
 				else frontmatter.order = appended;
 			}
@@ -116,7 +111,7 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 		return;
 	}
 	// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない（cache が書く前と同じまま、忘れる時が来ない）。
-	if (!sameParent) writes.record(file.path, { parentPath, order }, before);
+	if (!sameParent) writes.record(file.path, { parentPath, order: appended }, before);
 	new Notice(t.attached(file.basename, parent.basename));
 }
 

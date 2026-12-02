@@ -202,12 +202,12 @@ export class TreeView extends ItemView {
 				self.createSpan({ cls: 'issue-tree-number', text: number });
 				self.createSpan({ cls: 'tree-item-inner issue-tree-name', text: node.name });
 				if (node.ambiguousParent) {
-					// 木に載っている枝の印は、押すと「親を付ける」（今解けている親が選ばれた状態で開く）。
-					// 親の無い枝の下の印は押せない（祖先を直すのが先）。
+					// 押すと「親を付ける」（今解けている親が選ばれた状態で開く）。親があいまいな枝は、木に載っていても
+					// 親の無い枝の下にあっても、親を付けられる（canAttachParent）。
 					self.createSpan({
-						cls: addable ? 'issue-tree-ambiguous issue-tree-attach-mark' : 'issue-tree-ambiguous',
+						cls: 'issue-tree-ambiguous issue-tree-attach-mark',
 						text: t.ambiguousParent,
-						attr: { title: addable ? `${t.ambiguousParentHint} ${t.ambiguousParentAction}` : t.ambiguousParentHint },
+						attr: { title: `${t.ambiguousParentHint} ${t.ambiguousParentAction}` },
 					});
 				}
 				if (addable) addChildButton(self, node.name, node.path);
