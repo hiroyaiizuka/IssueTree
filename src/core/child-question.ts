@@ -19,6 +19,8 @@ export interface ChildQuestionName {
 	name: string;
 	/** 同じ名前があったので ` 2` などを付けた。 */
 	numbered: boolean;
+	/** 長すぎて問いの文を切った。全文は本文の先頭に残す（childQuestionNote の question）。 */
+	truncated: boolean;
 }
 
 /**
@@ -26,32 +28,44 @@ export interface ChildQuestionName {
  * Vault のどこかに同じ名前（大文字と小文字・NFC と NFD の違いは同じとみなす）があれば true を返す。
  */
 export function childQuestionName(question: string, isTaken: (name: string) => boolean): ChildQuestionName {
-	const text = withoutControlCharacters(question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' '));
+	// 置き換え → NFC → 続く空白を 1 つに → 切る → 前後を落とす、の順。
+	const replaced = withoutControlCharacters(question.replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' '));
+	const text = replaced.normalize('NFC').replace(/ {2,}/g, ' ');
 	for (let n = 1; ; n++) {
 		const suffix = n === 1 ? '' : ` ${n}`;
-		const name = `${QUESTION_PREFIX}${fitQuestion(text, suffix)}${suffix}`;
-		if (!isTaken(name)) return { name, numbered: n > 1 };
+		const { fitted, truncated } = fitQuestion(text, suffix);
+		const name = `${QUESTION_PREFIX}${fitted}${suffix}`;
+		if (!isTaken(name)) return { name, numbered: n > 1, truncated };
 	}
+}
+
+/** 本文の先頭に残す問いの全文。1 行にそろえ（改行と制御文字は空白）、NFC にし、前後の空白を落とす。 */
+export function questionLine(question: string): string {
+	return withoutControlCharacters(question).normalize('NFC').trim();
 }
 
 /**
  * 書記素の切れ目で、80 文字（コードポイント。取り込みの根の名前と AI への束の規則と同じ数え方）以内かつ
  * ファイル名全体が 255 バイト以内になるまで切り、前後の空白と `.` を落とす。
  */
-function fitQuestion(text: string, suffix: string): string {
+function fitQuestion(text: string, suffix: string): { fitted: string; truncated: boolean } {
 	let bytesLeft = MAX_FILE_NAME_BYTES - byteLength(`${QUESTION_PREFIX}${suffix}${EXTENSION}`);
 	let charsLeft = MAX_QUESTION_LENGTH;
 	let fitted = '';
+	let truncated = false;
 	for (const { segment } of graphemes.segment(text)) {
 		const bytes = byteLength(segment);
 		const chars = [...segment].length;
-		if (bytes > bytesLeft || chars > charsLeft) break;
+		if (bytes > bytesLeft || chars > charsLeft) {
+			truncated = true;
+			break;
+		}
 		fitted += segment;
 		bytesLeft -= bytes;
 		charsLeft -= chars;
 	}
 	// 末尾の `.md` も落とす（残すと `….md.md` になり、名前からリンクを引くときに拡張子が 1 つ余る）。
-	return fitted.replace(/^[\s.]+|(?:[\s.]|\.md)+$/gi, '') || EMPTY_QUESTION;
+	return { fitted: fitted.replace(/^[\s.]+|(?:[\s.]|\.md)+$/gi, '') || EMPTY_QUESTION, truncated };
 }
 
 /** 貼り付けたタブなどの制御文字も、ファイル名に使えない OS があるので空白にする。 */
@@ -73,10 +87,12 @@ export interface ChildQuestionNote {
 	order: number | null;
 	/** 今日（利用者の時間帯）の `YYYY-MM-DD`。 */
 	updated: string;
+	/** 名前で問いの文を切ったときだけ、本文の先頭に残す全文（questionLine）。切らなかったら null。 */
+	question: string | null;
 }
 
 /** 新しい子のノートの中身。契約で「判断根拠にしない」既定値を書き、当たりのキーは書かない（#33）。 */
-export function childQuestionNote({ parent, order, updated }: ChildQuestionNote): string {
+export function childQuestionNote({ parent, order, updated, question }: ChildQuestionNote): string {
 	return [
 		'---',
 		'type: issue-tree',
@@ -89,6 +105,7 @@ export function childQuestionNote({ parent, order, updated }: ChildQuestionNote)
 		...(order === null ? [] : [`order: ${order}`]),
 		'---',
 		'',
+		...(question === null ? [] : [question, '']),
 		'## 根拠',
 		'',
 		'## 答え合わせ',

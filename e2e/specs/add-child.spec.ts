@@ -27,8 +27,8 @@ async function addQuestion(page: Page, question: string): Promise<void> {
   await expect(modal(page)).toHaveCount(0)
 }
 
-/** The whole text of a new child note, as the requirements spell it out. */
-function childNote(parent: string, order: number | null): string {
+/** The whole text of a new child note, as the requirements spell it out. question: the full text kept when the name cut it. */
+function childNote(parent: string, order: number | null, question: string | null = null): string {
   return [
     "---",
     "type: issue-tree",
@@ -40,6 +40,7 @@ function childNote(parent: string, order: number | null): string {
     ...(order === null ? [] : [`order: ${order}`]),
     "---",
     "",
+    ...(question === null ? [] : [question, ""]),
     "## 根拠",
     "",
     "## 答え合わせ",
@@ -173,10 +174,14 @@ test("a name already used anywhere in the vault gets a number and a notice, and 
   expect(read(vaultDir, `${TREE}/問い - 始まるか 2.md`)).toBe(childNote("[[枝A 集める]]", 30))
 
   await addQuestion(page, 'a/b:c*d?"e<f>g|h#i^j[k]l\\m?')
-  await expect.poll(() => exists(vaultDir, `${TREE}/問い - a b c d  e f g h i j k l m.md`)).toBe(true)
+  // Neighbouring replacements (?" here) leave one space, and the name was not cut, so nothing is added to the body.
+  await expect.poll(() => exists(vaultDir, `${TREE}/問い - a b c d e f g h i j k l m.md`)).toBe(true)
+  expect(read(vaultDir, `${TREE}/問い - a b c d e f g h i j k l m.md`)).toBe(childNote("[[枝A 集める]]", 40))
 
   await addQuestion(page, "あ".repeat(100))
   await expect.poll(() => exists(vaultDir, `${TREE}/問い - ${"あ".repeat(80)}.md`)).toBe(true)
+  // The name keeps 80 characters; the whole question goes right after the frontmatter.
+  expect(read(vaultDir, `${TREE}/問い - ${"あ".repeat(80)}.md`)).toBe(childNote("[[枝A 集める]]", 50, "あ".repeat(100)))
 })
 
 test("when another note shares the parent's name, the new note's parent carries its path", async ({ obsidian }) => {

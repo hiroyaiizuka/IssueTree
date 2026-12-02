@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { childQuestionName, childQuestionNote } from '../src/core/child-question';
+import { childQuestionName, childQuestionNote, questionLine } from '../src/core/child-question';
 import { indexNotes, nameKey } from '../src/core/vault-links';
 
 const free = () => false;
@@ -8,11 +8,16 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 describe('childQuestionName', () => {
 	it('prefixes the question', () => {
-		expect(childQuestionName('数字は届くか', free)).toEqual({ name: '問い - 数字は届くか', numbered: false });
+		expect(childQuestionName('数字は届くか', free)).toEqual({ name: '問い - 数字は届くか', numbered: false, truncated: false });
 	});
 
 	it('turns characters a file name or a link cannot hold into spaces, then trims the ends', () => {
 		expect(nameOf('a/b\\c:d*e?f"g<h>i|j#k^l[m]n')).toBe('問い - a b c d e f g h i j k l m n');
+		// Neighbouring replacements leave a single space.
+		expect(nameOf('d?"e')).toBe('問い - d e');
+		expect(nameOf('a / b')).toBe('問い - a b');
+		expect(nameOf('理由\t\t?は')).toBe('問い - 理由 は');
+		expect(nameOf('a\u00A0 \u202Fb')).toBe('問い - a b');
 		expect(nameOf('届くか?')).toBe('問い - 届くか');
 		expect(nameOf('[[届くか]]')).toBe('問い - 届くか');
 	});
@@ -36,8 +41,8 @@ describe('childQuestionName', () => {
 	});
 
 	it('keeps a question of exactly 80 characters and cuts a longer one to 80', () => {
-		expect(nameOf('a'.repeat(80))).toBe(`問い - ${'a'.repeat(80)}`);
-		expect(nameOf('a'.repeat(81))).toBe(`問い - ${'a'.repeat(80)}`);
+		expect(childQuestionName('a'.repeat(80), free)).toEqual({ name: `問い - ${'a'.repeat(80)}`, numbered: false, truncated: false });
+		expect(childQuestionName('a'.repeat(81), free)).toEqual({ name: `問い - ${'a'.repeat(80)}`, numbered: false, truncated: true });
 		expect(nameOf('あ'.repeat(100))).toBe(`問い - ${'あ'.repeat(80)}`);
 	});
 
@@ -83,6 +88,19 @@ describe('childQuestionName', () => {
 		expect(nameOf('mdを読む')).toBe('問い - mdを読む');
 	});
 
+	it('collapses the spaces before cutting, so they do not use up the 80 characters', () => {
+		const spaced = `${'a??'.repeat(30)}b`;
+		expect(childQuestionName(spaced, free)).toEqual({ name: `問い - ${'a '.repeat(30)}b`, numbered: false, truncated: false });
+	});
+
+	it('does not count dropping spaces, dots or a trailing .md at the ends as cutting', () => {
+		expect(childQuestionName('  届くか?.md ', free).truncated).toBe(false);
+	});
+
+	it('says it cut when the bytes, not the characters, ran out', () => {
+		expect(childQuestionName('😀'.repeat(80), free).truncated).toBe(true);
+	});
+
 	it('trims a space left at the cut', () => {
 		expect(nameOf(`${'a'.repeat(79)} b`)).toBe(`問い - ${'a'.repeat(79)}`);
 	});
@@ -90,14 +108,14 @@ describe('childQuestionName', () => {
 	it('adds 2, then 3, when the name is taken anywhere in the vault, ignoring case and NFC/NFD', () => {
 		const vault = indexNotes(['木/問い - Café.md', '別/問い - cafe\u0301 2.md']);
 		const isTaken = (name: string) => vault.has(nameKey(name));
-		expect(childQuestionName('CAFÉ', isTaken)).toEqual({ name: '問い - CAFÉ 3', numbered: true });
-		expect(childQuestionName('Tea', isTaken)).toEqual({ name: '問い - Tea', numbered: false });
+		expect(childQuestionName('CAFÉ', isTaken)).toEqual({ name: '問い - CAFÉ 3', numbered: true, truncated: false });
+		expect(childQuestionName('Tea', isTaken)).toEqual({ name: '問い - Tea', numbered: false, truncated: false });
 	});
 });
 
 describe('childQuestionNote', () => {
 	it('writes the agreed frontmatter and the three headings', () => {
-		expect(childQuestionNote({ parent: '[[枝A 集める]]', order: 30, updated: '2026-12-02' })).toBe([
+		expect(childQuestionNote({ parent: '[[枝A 集める]]', order: 30, updated: '2026-12-02', question: null })).toBe([
 			'---',
 			'type: issue-tree',
 			'status: draft',
@@ -117,13 +135,25 @@ describe('childQuestionNote', () => {
 		].join('\n'));
 	});
 
+	it('puts the whole question right after the frontmatter, before the headings, when the name cut it', () => {
+		const note = childQuestionNote({ parent: '[[根]]', order: 10, updated: '2026-12-02', question: 'とても長い問い？' });
+		expect(note).toContain('order: 10\n---\n\nとても長い問い？\n\n## 根拠\n\n## 答え合わせ\n\n## 次にやること\n');
+	});
+
 	it('leaves order out when the rule says not to write it', () => {
-		const note = childQuestionNote({ parent: '[[根]]', order: null, updated: '2026-12-02' });
+		const note = childQuestionNote({ parent: '[[根]]', order: null, updated: '2026-12-02', question: null });
 		expect(note).not.toContain('order');
 		expect(note).toContain('parent: "[[根]]"\n---\n');
 	});
 
 	it('quotes a parent link that holds a double quote or a backslash', () => {
-		expect(childQuestionNote({ parent: '[[a"b\\c]]', order: 10, updated: '2026-12-02' })).toContain('parent: "[[a\\"b\\\\c]]"\n');
+		expect(childQuestionNote({ parent: '[[a"b\\c]]', order: 10, updated: '2026-12-02', question: null })).toContain('parent: "[[a\\"b\\\\c]]"\n');
+	});
+});
+
+describe('questionLine', () => {
+	it('keeps the question as typed, characters a file name cannot hold included, on one trimmed NFC line', () => {
+		expect(questionLine('  a/b? [[c]] #d\u3099  ')).toBe('a/b? [[c]] #d\u3099'.normalize('NFC'));
+		expect(questionLine('か\u3099\r\nくか')).toBe('が  くか');
 	});
 });
