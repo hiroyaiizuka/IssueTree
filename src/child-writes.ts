@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 import { appendOrder, type ChildPlace, numericOrder } from './core/child-order';
-import { cachedPlaceKey, isSettled, NOT_READ, recordWrite, type RecentWrite } from './core/recent-writes';
+import { cachedPlaceKey, isSettled, NOT_READ, recordWrite, type RecentWrite, SETTLE_AFTER } from './core/recent-writes';
 import type { ParentLinkForest } from './core/parent-links';
 import type { NoteIndex } from './core/vault-links';
 import { readForest, readParentLink, vaultNoteIndex } from './tree-location';
@@ -8,20 +8,44 @@ import { readForest, readParentLink, vaultNoteIndex } from './tree-location';
 /**
  * このセッションで IssueTree が書いた子の居場所（作った子・付けた親・動かした `parent` と `order`）。metadata cache は
  * 書いた後に遅れて、前後して変わるので、木を組むときは cache より優先する（docs/architecture.md の「書き戻しの約束」）。
- * いつ忘れるかは src/core/recent-writes.ts の isSettled（知らない値を見せたか、最後に書いてから 5 秒経ったら忘れる）。
+ * いつ忘れるかは src/core/recent-writes.ts の isSettled（知らない値を見せたか、最後に書いてから SETTLE_AFTER が経ったら忘れる）。
+ * 時間で忘れたときは、それを知らせて木を組み直させる（その間に外から前の値へ戻されていても、パネルに出る）。
  */
 export class RecentChildWrites {
 	private readonly writes = new Map<string, RecentWrite>();
+	private readonly timers = new Map<string, number>();
+	private readonly expired = new Set<() => void>();
+
+	/** 時間で忘れたときに呼ぶ。返す関数で外す。 */
+	onExpire(listener: () => void): () => void {
+		this.expired.add(listener);
+		return () => this.expired.delete(listener);
+	}
+
+	/** プラグインを止めるとき。 */
+	dispose(): void {
+		for (const timer of this.timers.values()) window.clearTimeout(timer);
+		this.timers.clear();
+		this.expired.clear();
+	}
 
 	/** 書く直前に呼び、書く前の cache の居場所を受け取る。書いた後に record に渡す。 */
 	cachedPlace(app: App, path: string, index: NoteIndex = vaultNoteIndex(app)): string {
 		return cachedPlace(app, path, index);
 	}
 
-	/** 返す関数は、書けなかったときに覚える前へ戻す。 */
-	record(path: string, place: ChildPlace, before: string): () => void {
+	/** before は recordWrite のとおり。返す関数は、書けなかったときに覚える前へ戻す。 */
+	record(path: string, place: ChildPlace, before: readonly string[]): () => void {
 		const previous = this.writes.get(path);
-		this.writes.set(path, recordWrite(previous, place, before, Date.now()));
+		const write = recordWrite(previous, place, before, Date.now());
+		this.writes.set(path, write);
+		window.clearTimeout(this.timers.get(path));
+		this.timers.set(path, window.setTimeout(() => {
+			this.timers.delete(path);
+			if (this.writes.get(path) !== write) return;
+			this.writes.delete(path);
+			for (const listener of this.expired) listener();
+		}, SETTLE_AFTER + 1));
 		return () => {
 			if (previous) this.writes.set(path, previous);
 			else this.writes.delete(path);

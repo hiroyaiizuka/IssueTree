@@ -12,6 +12,7 @@ import { revealTreeView, TREE_VIEW_TYPE, TreeView } from './tree-view';
 export default class IssueTreePlugin extends Plugin {
 	async onload() {
 		const writes = new RecentChildWrites();
+		this.register(() => writes.dispose());
 		this.registerEvent(this.app.metadataCache.on('changed', (file) => writes.settle(this.app, file.path)));
 		const mover = new BranchMover(this.app, writes);
 

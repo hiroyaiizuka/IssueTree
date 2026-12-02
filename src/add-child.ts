@@ -115,7 +115,7 @@ class AddChildModal extends Modal {
 			this.running = false;
 			return;
 		}
-		writes.record(path, { parentPath: parent.path, order }, before);
+		writes.record(path, { parentPath: parent.path, order }, [before]);
 		new Notice(numbered ? t.addedChildNumbered(name) : t.addedChild(name));
 		this.close();
 	}

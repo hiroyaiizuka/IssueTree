@@ -100,7 +100,7 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 				else frontmatter.order = appended;
 				// ファイルに書く前に覚える（書いている間は cache がそのノートの frontmatter を見せず、木から一瞬消えるため）。
 				// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない。
-				undoRecord = writes.record(file.path, { parentPath, order: appended }, before);
+				undoRecord = writes.record(file.path, { parentPath, order: appended }, [before]);
 			}
 			written = true;
 		});

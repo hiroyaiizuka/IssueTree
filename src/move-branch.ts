@@ -1,6 +1,7 @@
 import { type App, Notice } from 'obsidian';
 import { type MoveKind, planMove, type PlacementWrite } from './core/branch-moves';
 import { type ChildPlace, numericOrder } from './core/child-order';
+import { cachedPlaceKey } from './core/recent-writes';
 import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
 import {
 	applyPlacementKeys,
@@ -49,6 +50,11 @@ export class BranchMover {
 	private checking: ParentLinkForest | null = null;
 
 	constructor(private readonly app: App, private readonly writes: RecentChildWrites) {}
+
+	/** 書いたばかりの値を時間で忘れたときに呼ぶ（パネルが木を組み直す）。返す関数で外す。 */
+	onWritesExpire(listener: () => void): () => void {
+		return this.writes.onExpire(listener);
+	}
 
 	/** パネルとコマンドが見る木（このセッションで書いたばかりの値を重ねる）。 */
 	readForest(): ReturnType<RecentChildWrites['readForest']> {
@@ -185,7 +191,7 @@ export class BranchMover {
 				applyPlacementKeys(frontmatter, after);
 				change = { path, before: { keys: before, place: from }, after: { keys: placementKeys(frontmatter), place: to } };
 				// ファイルに書く前に覚える。書いている間は cache がそのノートを持たないので、その間に木を組んでも枝が消えない。
-				undoRecord = this.writes.record(path, to, cached);
+				undoRecord = this.writes.record(path, to, [cached, cachedPlaceKey(from.parentPath, from.order)]);
 			});
 		} catch (error) {
 			console.error(`IssueTree: could not move ${path}`, error);

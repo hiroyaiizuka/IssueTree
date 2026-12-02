@@ -157,6 +157,7 @@ export class TreeView extends ItemView {
 	async onOpen(): Promise<void> {
 		const { workspace, metadataCache, vault } = this.app;
 		this.contentEl.addClass('issue-tree-view');
+		this.register(this.mover.onWritesExpire(() => this.rebuild()));
 		this.registerDomEvent(this.contentEl, 'click', (event) => this.onClick(event, Keymap.isModEvent(event)));
 		this.registerDomEvent(this.contentEl, 'auxclick', (event) => {
 			if (event.button === 1) this.onClick(event, 'tab');
