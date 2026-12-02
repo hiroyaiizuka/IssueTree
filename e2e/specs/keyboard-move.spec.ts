@@ -190,32 +190,35 @@ test("Shift+Tab makes the branch the next sibling of its parent", async ({ obsid
   await expectOnlyWritten(page, vaultDir, before, ["問い - いつ出すか"])
 })
 
-test("pressing Alt+Down three times in a row never gives two siblings the same order", async ({ obsidian }) => {
-  const { page, vaultDir } = obsidian
-  await createNote(page, "問い - 何を話すか", branchNote("枝A 集める", 30))
-  await createNote(page, "問い - どこでやるか", branchNote("枝A 集める", 40))
-  await openNote(page, ROOT)
-  await openTree(page)
-  await expect.poll(() => branches(page)).toContainEqual([1, "問い - どこでやるか"])
-  const before = snapshotNotes(vaultDir)
-  const original = read(vaultDir, "問い - いつ出すか")
+// The cache lags behind the writes by a timing that differs from run to run, so this runs a few times.
+for (const round of [1, 2, 3]) {
+  test(`pressing Alt+Down three times in a row never gives two siblings the same order (round ${round})`, async ({ obsidian }) => {
+    const { page, vaultDir } = obsidian
+    await createNote(page, "問い - 何を話すか", branchNote("枝A 集める", 30))
+    await createNote(page, "問い - どこでやるか", branchNote("枝A 集める", 40))
+    await openNote(page, ROOT)
+    await openTree(page)
+    await expect.poll(() => branches(page)).toContainEqual([1, "問い - どこでやるか"])
+    const before = snapshotNotes(vaultDir)
+    const original = read(vaultDir, "問い - いつ出すか")
 
-  await chooseInPanel(page, "問い - いつ出すか")
-  // Without waiting between presses: each move must see the order the one before it wrote.
-  await page.keyboard.press("Alt+ArrowDown")
-  await page.keyboard.press("Alt+ArrowDown")
-  await page.keyboard.press("Alt+ArrowDown")
+    await chooseInPanel(page, "問い - いつ出すか")
+    // Without waiting between presses: each move must see the order the one before it wrote.
+    await page.keyboard.press("Alt+ArrowDown")
+    await page.keyboard.press("Alt+ArrowDown")
+    await page.keyboard.press("Alt+ArrowDown")
 
-  await expect.poll(() => read(vaultDir, "問い - いつ出すか")).toBe(original.replace("order: 10", "order: 50"))
-  await expect.poll(async () => (await branches(page)).slice(0, 5)).toEqual([
-    [0, "枝A 集める"],
-    [1, "問い - 誰に届けるか"],
-    [1, "問い - 何を話すか"],
-    [1, "問い - どこでやるか"],
-    [1, "問い - いつ出すか"],
-  ])
-  await expectOnlyWritten(page, vaultDir, before, ["問い - いつ出すか"])
-})
+    await expect.poll(() => read(vaultDir, "問い - いつ出すか")).toBe(original.replace("order: 10", "order: 50"))
+    await expect.poll(async () => (await branches(page)).slice(0, 5)).toEqual([
+      [0, "枝A 集める"],
+      [1, "問い - 誰に届けるか"],
+      [1, "問い - 何を話すか"],
+      [1, "問い - どこでやるか"],
+      [1, "問い - いつ出すか"],
+    ])
+    await expectOnlyWritten(page, vaultDir, before, ["問い - いつ出すか"])
+  })
+}
 
 test("every move and undo keeps the other keys, their order and the body; undo and redo walk the moves back and forth", async ({ obsidian }) => {
   const { page, vaultDir } = obsidian

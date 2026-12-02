@@ -1,6 +1,7 @@
 import { type App, Notice } from 'obsidian';
 import { type MoveKind, planMove, type PlacementWrite } from './core/branch-moves';
 import { type ChildPlace, numericOrder } from './core/child-order';
+import { cachedPlaceKey } from './core/recent-writes';
 import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
 import {
 	applyPlacementKeys,
@@ -185,7 +186,7 @@ export class BranchMover {
 				applyPlacementKeys(frontmatter, after);
 				change = { path, before: { keys: before, place: from }, after: { keys: placementKeys(frontmatter), place: to } };
 				// ファイルに書く前に覚える。書いている間は cache がそのノートを持たないので、その間に木を組んでも枝が消えない。
-				undoRecord = this.writes.record(path, to, cached);
+				undoRecord = this.writes.record(path, to, cached, cachedPlaceKey(from.parentPath, from.order));
 			});
 		} catch (error) {
 			console.error(`IssueTree: could not move ${path}`, error);

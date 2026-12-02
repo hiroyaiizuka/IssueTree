@@ -20,7 +20,7 @@ export class RecentChildWrites {
 	}
 
 	/** 返す関数は、書けなかったときに覚える前へ戻す。 */
-	record(path: string, place: ChildPlace, before: string): () => void {
+	record(path: string, place: ChildPlace, ...before: string[]): () => void {
 		const previous = this.writes.get(path);
 		this.writes.set(path, recordWrite(previous, place, before, Date.now()));
 		return () => {

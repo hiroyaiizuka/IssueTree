@@ -30,9 +30,12 @@ export interface RecentWrite {
 	at: number;
 }
 
-/** 書いた居場所を覚える。previous は同じノートに前に書いて、まだ忘れていないもの。before は書く直前の cache の居場所。 */
-export function recordWrite(previous: RecentWrite | undefined, place: ChildPlace, before: string, now: number): RecentWrite {
-	const stale = new Set(previous ? [...previous.stale, placeKeyOf(previous.place)] : [before]);
+/**
+ * 書いた居場所を覚える。previous は同じノートに前に書いて、まだ忘れていないもの。before は cache がまだ見せうる古い居場所
+ * （書く直前の cache と、書く前のファイルの居場所。前の記録を忘れた後でも、cache は前に書いた値をもう一度見せることがある）。
+ */
+export function recordWrite(previous: RecentWrite | undefined, place: ChildPlace, before: readonly string[], now: number): RecentWrite {
+	const stale = new Set([...previous?.stale ?? [], ...previous ? [placeKeyOf(previous.place)] : [], ...before]);
 	const returned = stale.delete(placeKeyOf(place));
 	return { place, stale, returned, at: now };
 }
