@@ -417,8 +417,13 @@ test("holding a drag near the bottom of the panel scrolls it", async ({ obsidian
     return Math.abs(middle - row.top) < 4 || Math.abs(middle - row.bottom) < 4
   }, [pointer.x, pointer.y] as const)
   await expect.poll(markOnRowUnderPointer).toBe(true)
+  const beforeWheel = await scrollTop()
   await page.mouse.wheel(0, -160)
-  await expect.poll(scrollTop).toBeLessThan(await panel(page).evaluate((root) => root.scrollHeight - root.clientHeight - 100))
+  await expect.poll(scrollTop).toBeLessThan(beforeWheel - 100)
+  await expect.poll(markOnRowUnderPointer).toBe(true)
+  // Keys do nothing while dragging (the rows must not change under the drag).
+  await page.keyboard.press("ArrowRight")
+  await page.keyboard.press("Alt+ArrowDown")
   await expect.poll(markOnRowUnderPointer).toBe(true)
   await page.keyboard.press("Escape")
   await page.mouse.up()

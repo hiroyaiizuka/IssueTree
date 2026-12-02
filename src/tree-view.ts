@@ -119,6 +119,8 @@ export class TreeView extends ItemView {
 		];
 		for (const [modifiers, key, run] of keys) {
 			this.scope.register(modifiers, key, (event) => {
+				// ドラッグ中は、選ぶ・開く・畳む・動かすキーを受けない（行の並びが変わると、落とす先がずれる）。
+				if (this.drag.dragging) return false;
 				// パネルのボタン（取り込む・親を付ける）に移ったフォーカスでは、Enter と Tab をふだんどおりに効かせる。
 				if (event.target instanceof Element && event.target.closest('button, input, textarea, select')) return true;
 				// 枝を出していない（メッセージだけの）ときは、矢印などでふだんどおりスクロールできるようにする。取り消しは木によらない。

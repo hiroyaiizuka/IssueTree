@@ -83,6 +83,11 @@ export class BranchDrag {
 
 	constructor(private readonly host: DragHost) {}
 
+	/** ドラッグ中か（しきいを越えて印を出している）。その間、パネルのキーは受けない。 */
+	get dragging(): boolean {
+		return this.session?.started === true;
+	}
+
 	/** 取っ手の pointerdown。マウスとペンだけ（タッチは対象外）。 */
 	begin(event: PointerEvent, grip: HTMLElement, path: string): void {
 		if (this.session || event.button !== 0 || event.pointerType === 'touch') return;
@@ -210,14 +215,14 @@ export class BranchDrag {
 			ghost: doc.body.createDiv({ cls: 'issue-tree-drag-ghost', text: name }),
 		};
 		this.host.rows.get(session.path)?.addClass('issue-tree-drag-source');
-		// 端のスクロールでも、ホイールやキーでスクロールしても、ポインタの下に来た行で落とす先を決め直す。
-		this.host.scroller.addEventListener('scroll', () => this.update(session), { signal: session.listeners.signal });
+		// ホイールなどでスクロールしても、ポインタの下に来た行で落とす先を決め直す（端のスクロールは再開しない。ホイールと引っ張り合わない）。
+		this.host.scroller.addEventListener('scroll', () => this.update(session, false), { signal: session.listeners.signal });
 		this.host.scroller.addClass('issue-tree-dragging');
 		doc.body.addClass('issue-tree-dragging');
 	}
 
 	/** ポインタの位置から落とす先を決め直し、印を動かす。先に位置を読んでから書く（書いてから読むと、そのたびに組版が走る）。 */
-	private update(session: Session): void {
+	private update(session: Session, scrollNearEdge = true): void {
 		const { marks } = session;
 		if (!marks) return;
 		const bounds = this.host.scroller.getBoundingClientRect();
@@ -249,7 +254,7 @@ export class BranchDrag {
 			marks.box.setCssProps(placed.position);
 		}
 		this.waitToExpand(session, placed?.spot.kind === 'into' && over?.zone === 'into' && placed.spot.path === over.path ? over.path : null);
-		if (scrolls) this.keepScrolling(session);
+		if (scrolls && scrollNearEdge) this.keepScrolling(session);
 	}
 
 	/** ポインタが乗っている行と、行の中の所。先頭の行より上（根のパンくず）では null。最後の行より下は最後の行の後。 */
@@ -331,8 +336,11 @@ export class BranchDrag {
 			const atEnd = step < 0 ? scroller.scrollTop <= 0 : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
 			// 帯を出たか、端に着いたら止まる（次にポインタが動いたら、また確かめる）。
 			if (step === 0 || atEnd) return;
-			// テーマが滑らかなスクロールにしていても、1 フレームずつその場で動かす。動けば scroll で決め直し、次のフレームを頼む。
+			const before = scroller.scrollTop;
+			// テーマが滑らかなスクロールにしていても、1 フレームずつその場で動かす。
 			scroller.scrollBy({ top: step, behavior: 'instant' });
+			// 動いたら、このフレームのうちに落とす先を決め直し、次のフレームを頼む。動かなければ止まる。
+			if (scroller.scrollTop !== before) this.update(session);
 		});
 	}
 
