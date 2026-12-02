@@ -5,7 +5,7 @@ import { canAttachParent, type ParentChoice, parentChoices } from './core/parent
 import { shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
-import { notePlace, readForest, readParentLink, vaultNoteIndex } from './tree-location';
+import { notePlace, readParentLink, vaultNoteIndex } from './tree-location';
 
 /** コマンド attach-parent の checkCallback。「親の無い枝」か「親があいまい」の枝を開いているときだけ出す。 */
 export function attachParentCheck(app: App, writes: RecentChildWrites): (checking: boolean) => boolean {
@@ -26,7 +26,7 @@ export function openAttachParent(app: App, writes: RecentChildWrites, file: TFil
 	const vault = vaultNoteIndex(app);
 	const parent = readParentLink(app, file, app.metadataCache.getFileCache(file), vault);
 	const current = parent.kind === 'link' ? parent.resolvedPath : null;
-	const choices = parentChoices(readForest(app).forest.trees, file.path);
+	const choices = parentChoices(writes.readForest(app).forest.trees, file.path);
 	// 今 Obsidian が解いている親を先頭に置き、選ばれた状態で開く。
 	choices.sort((a, b) => Number(b.path === current) - Number(a.path === current));
 	new AttachParentModal(app, writes, file, choices, current).open();
@@ -75,7 +75,7 @@ class AttachParentModal extends FuzzySuggestModal<ParentChoice> {
  */
 async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPath: string): Promise<void> {
 	// 画面を開いた後に木が変わっていてもよいよう、選んだ時点の木で確かめ直す（自分や子孫を親にしない）。
-	const { forest } = readForest(app);
+	const { forest } = writes.readForest(app);
 	const parent = app.vault.getFileByPath(parentPath);
 	if (!parent || !parentChoices(forest.trees, file.path).some((choice) => choice.path === parentPath)) {
 		new Notice(t.attachChanged);
@@ -85,7 +85,7 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	const current = readParentLink(app, file, app.metadataCache.getFileCache(file), vault);
 	const sameParent = current.kind === 'link' && current.resolvedPath === parentPath;
 	const link = shortestLink(parentPath, file.path, vault);
-	const appended = sameParent ? null : writes.appendOrder(app, forest, parentPath, file.path);
+	const appended = sameParent ? null : writes.appendOrder(forest, parentPath, file.path);
 	const before = writes.cachedPlace(app, file.path);
 	let written = false;
 	try {

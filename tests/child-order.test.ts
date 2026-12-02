@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendOrder, type ChildPlace, childOrders, numericOrder } from '../src/core/child-order';
+import { appendOrder, insertOrder, numericOrder, type Sibling } from '../src/core/child-order';
 
 describe('appendOrder', () => {
 	it('is 10 when there are no siblings yet', () => {
@@ -29,37 +29,71 @@ describe('numericOrder', () => {
 	});
 });
 
-describe('childOrders', () => {
-	const cached = [
-		{ path: 't/枝A.md', order: 10 },
-		{ path: 't/枝B.md', order: 20 },
-	];
-	const none = new Map<string, ChildPlace>();
+describe('insertOrder', () => {
+	const at = (...orders: (number | null)[]): Sibling[] => orders.map((order, i) => ({ path: `n${i}`, order }));
 
-	it('reads the cached children when nothing was written in this session', () => {
-		expect(childOrders('t/根.md', cached, none, null)).toEqual([10, 20]);
+	it('writes only the moved note, halfway between the siblings before and after it', () => {
+		expect(insertOrder(at(10, 30, 20), 1)).toEqual([{ path: 'n1', order: 15 }]);
+		expect(insertOrder(at(10, 99, 11), 1)).toEqual([{ path: 'n1', order: 10.5 }]);
+		expect(insertOrder(at(-20, 0, -10), 1)).toEqual([{ path: 'n1', order: -15 }]);
 	});
 
-	it('counts children written in this session that the cache has not caught up with', () => {
-		const recent = new Map<string, ChildPlace>([
-			['t/問い - 1.md', { parentPath: 't/根.md', order: 30 }],
-			['t/問い - 2.md', { parentPath: 't/根.md', order: 40 }],
-			['t/よそ.md', { parentPath: 't/枝A.md', order: 10 }],
+	it('puts the moved note 10 after the last sibling, or 10 before the first', () => {
+		expect(insertOrder(at(10, 20, 5), 2)).toEqual([{ path: 'n2', order: 30 }]);
+		expect(insertOrder(at(40, 10, 20), 0)).toEqual([{ path: 'n0', order: 0 }]);
+		expect(insertOrder(at(40, 2.5), 0)).toEqual([{ path: 'n0', order: -7.5 }]);
+	});
+
+	it('writes 10 for a note without siblings', () => {
+		expect(insertOrder(at(null), 0)).toEqual([{ path: 'n0', order: 10 }]);
+	});
+
+	it('renumbers the siblings 10, 20, 30 … when a neighbour has no order, writing only the notes whose order changes', () => {
+		expect(insertOrder(at(10, 20, null, null), 1)).toEqual([
+			{ path: 'n2', order: 30 },
+			{ path: 'n3', order: 40 },
 		]);
-		expect(childOrders('t/根.md', cached, recent, null)).toEqual([10, 20, 30, 40]);
-		expect(appendOrder(childOrders('t/根.md', cached, recent, null))).toBe(50);
+		expect(insertOrder(at(null, null, null), 0)).toEqual([
+			{ path: 'n0', order: 10 },
+			{ path: 'n1', order: 20 },
+			{ path: 'n2', order: 30 },
+		]);
+		expect(insertOrder(at(10, null, 5), 2)).toEqual([
+			{ path: 'n1', order: 20 },
+			{ path: 'n2', order: 30 },
+		]);
 	});
 
-	it('prefers the written place over the cached one for the same note', () => {
-		const moved = new Map<string, ChildPlace>([['t/枝B.md', { parentPath: 't/枝A.md', order: 10 }]]);
-		expect(childOrders('t/根.md', cached, moved, null)).toEqual([10]);
-		const reordered = new Map<string, ChildPlace>([['t/枝B.md', { parentPath: 't/根.md', order: null }]]);
-		expect(childOrders('t/根.md', cached, reordered, null)).toEqual([10, null]);
+	it('renumbers when the neighbours share an order', () => {
+		expect(insertOrder(at(10, 99, 10, 20), 1)).toEqual([
+			{ path: 'n1', order: 20 },
+			{ path: 'n2', order: 30 },
+			{ path: 'n3', order: 40 },
+		]);
 	});
 
-	it('does not count the note being moved as its own sibling', () => {
-		expect(childOrders('t/根.md', cached, none, 't/枝B.md')).toEqual([10]);
-		const recent = new Map<string, ChildPlace>([['t/枝B.md', { parentPath: 't/根.md', order: 20 }]]);
-		expect(childOrders('t/根.md', cached, recent, 't/枝B.md')).toEqual([10]);
+	it('renumbers when the halfway value needs more than 6 decimals', () => {
+		expect(insertOrder(at(1, 7, 1.000001), 1)).toEqual([
+			{ path: 'n0', order: 10 },
+			{ path: 'n1', order: 20 },
+			{ path: 'n2', order: 30 },
+		]);
+		expect(insertOrder(at(1, 7, 1.00001), 1)).toEqual([{ path: 'n1', order: 1.000005 }]);
+	});
+
+	it('keeps the order apart after many moves into the same gap', () => {
+		let low = 10;
+		const high = 20;
+		for (let i = 0; i < 40; i++) {
+			const [write, ...rest] = insertOrder([{ path: 'a', order: low }, { path: 'm', order: null }, { path: 'b', order: high }], 1);
+			if (rest.length > 0) {
+				expect(write?.order).toBe(10);
+				return;
+			}
+			expect(write?.order).toBeGreaterThan(low);
+			expect(write?.order).toBeLessThan(high);
+			low = write?.order ?? high;
+		}
+		throw new Error('never renumbered');
 	});
 });

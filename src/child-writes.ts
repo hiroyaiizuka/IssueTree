@@ -1,16 +1,17 @@
 import type { App } from 'obsidian';
-import { appendOrder, type ChildPlace, childOrders, numericOrder } from './core/child-order';
+import { appendOrder, type ChildPlace, numericOrder } from './core/child-order';
 import type { ParentLinkForest } from './core/parent-links';
 import type { NoteIndex } from './core/vault-links';
-import { readParentLink, vaultNoteIndex } from './tree-location';
+import { readForest, readParentLink, vaultNoteIndex } from './tree-location';
 
 /**
- * このセッションで IssueTree が書いた子の居場所（作った子・付けた親と `order`）。metadata cache は書いた後に遅れて変わるので、
- * 末尾の `order` を決めるときは cache より優先する（docs/architecture.md の「書き戻しの約束」）。
- * cache がそのノートについて書く前と違う値を見せたら、追いついた（か、その後に誰かが書いた）ので忘れる。
+ * このセッションで IssueTree が書いた子の居場所（作った子・付けた親・動かした `parent` と `order`）。metadata cache は
+ * 書いた後に遅れて変わるので、木を組むときは cache より優先する（docs/architecture.md の「書き戻しの約束」）。
+ * 続けて書いても重ならないよう、cache がまだ見せうる古い居場所（書く前と、途中で書いた値）を覚えておき、
+ * cache が最後に書いた居場所に追いついたか、そのどれでもない値を見せた（ほかの誰かが書いた）ら忘れる。
  */
 export class RecentChildWrites {
-	private readonly writes = new Map<string, { place: ChildPlace; before: string }>();
+	private readonly writes = new Map<string, { place: ChildPlace; stale: Set<string> }>();
 
 	/** 書く直前に呼び、書く前の cache の居場所を受け取る。書いた後に record に渡す。 */
 	cachedPlace(app: App, path: string): string {
@@ -18,33 +19,48 @@ export class RecentChildWrites {
 	}
 
 	record(path: string, place: ChildPlace, before: string): void {
-		this.writes.set(path, { place, before });
+		const previous = this.writes.get(path);
+		const stale = previous ? new Set([...previous.stale, placeKey(previous.place)]) : new Set([before]);
+		stale.delete(placeKey(place));
+		this.writes.set(path, { place, stale });
 	}
 
-	/** parentPath の子の末尾に入れる `order`（null なら書かない）。except は動かすノート自身。 */
-	appendOrder(app: App, forest: ParentLinkForest, parentPath: string, except: string | null): number | null {
+	/** Vault の木に、このセッションで書いたばかりの居場所を重ねたもの。 */
+	readForest(app: App): ReturnType<typeof readForest> {
 		this.forgetSettled(app);
-		const recent = new Map([...this.writes].map(([path, { place }]) => [path, place]));
-		return appendOrder(childOrders(parentPath, forest.children(parentPath), recent, except));
+		return readForest(app, new Map([...this.writes].map(([path, { place }]) => [path, place])));
+	}
+
+	/** parentPath の子の末尾に入れる `order`（null なら書かない）。forest は readForest で組んだもの。except は動かすノート自身。 */
+	appendOrder(forest: ParentLinkForest, parentPath: string, except: string | null): number | null {
+		return appendOrder(forest.children(parentPath).filter((child) => child.path !== except).map((child) => child.order));
 	}
 
 	/**
-	 * metadata cache の changed で呼ぶ。cache がそのノートについて書く前と違う値を見せたら忘れる
-	 * （appendOrder のときだけ見ると、その間に書く前の値へ戻されたときに古い値が残る）。
+	 * metadata cache の changed で呼ぶ（木を組むときだけ見ると、その間に cache が追いついてから
+	 * 書く前の値へ戻されたときに、古い値が残る）。
 	 */
 	settle(app: App, path: string): void {
 		const write = this.writes.get(path);
-		if (write && cachedPlace(app, path, vaultNoteIndex(app)) !== write.before) this.writes.delete(path);
+		if (write && isSettled(write, cachedPlace(app, path, vaultNoteIndex(app)))) this.writes.delete(path);
 	}
 
 	private forgetSettled(app: App): void {
 		if (this.writes.size === 0) return;
 		const index = vaultNoteIndex(app);
-		for (const [path, { before }] of this.writes) {
+		for (const [path, write] of this.writes) {
 			// 消された・改名されたノートは、もう兄弟ではない。
-			if (!app.vault.getFileByPath(path) || cachedPlace(app, path, index) !== before) this.writes.delete(path);
+			if (!app.vault.getFileByPath(path) || isSettled(write, cachedPlace(app, path, index))) this.writes.delete(path);
 		}
 	}
+}
+
+function isSettled(write: { place: ChildPlace; stale: Set<string> }, cached: string): boolean {
+	return cached === placeKey(write.place) || !write.stale.has(cached);
+}
+
+function placeKey(place: ChildPlace): string {
+	return JSON.stringify([place.parentPath, place.order]);
 }
 
 /** cache が見せている、そのノートの解いた親と `order`。ノートが無いか、cache がまだ読んでいなければ 'absent'。 */

@@ -3,7 +3,7 @@ import { childQuestionName, childQuestionNote, questionLine } from './core/child
 import { nameKey, type NoteIndex, parentFolder, shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
-import { notePlace, readForest, vaultNoteIndex } from './tree-location';
+import { notePlace, vaultNoteIndex } from './tree-location';
 
 /** コマンド add-child-question の checkCallback。開いているノートが木の根か、木に載っている枝のときだけ出す。 */
 export function addChildCheck(app: App, writes: RecentChildWrites): (checking: boolean) => boolean {
@@ -89,7 +89,7 @@ class AddChildModal extends Modal {
 		this.running = true;
 		const { app, parent, writes } = this;
 		// 画面を開いた後に Vault が変わっていてもよいよう、押した時点の木と名前で決める。
-		const { forest } = readForest(app);
+		const { forest } = writes.readForest(app);
 		const place = forest.place(parent.path);
 		if (place?.kind !== 'root' && place?.kind !== 'branch') {
 			new Notice(t.addChildNotInTree(parent.basename));
@@ -98,7 +98,7 @@ class AddChildModal extends Modal {
 		}
 		const index = vaultNoteIndex(app);
 		const { name, numbered, truncated, path } = this.target(index);
-		const order = writes.appendOrder(app, forest, parent.path, null);
+		const order = writes.appendOrder(forest, parent.path, null);
 		const before = writes.cachedPlace(app, path);
 		try {
 			await app.vault.create(path, childQuestionNote({

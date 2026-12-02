@@ -1,9 +1,9 @@
 import { type App, type CachedMetadata, getLinkpath, type TFile } from 'obsidian';
-import { numericOrder } from './core/child-order';
+import { type ChildPlace, numericOrder } from './core/child-order';
 import { type IssueTree, isIssueTreeNote } from './core/issue-tree';
 import { type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
 import { buildForest, type NotePlace, type ParentLink, type ParentLinkForest, type TreeNote } from './core/parent-links';
-import { indexNotes, isAmbiguousLink, type NoteIndex } from './core/vault-links';
+import { indexNotes, isAmbiguousLink, type NoteIndex, noteName } from './core/vault-links';
 
 // metadata cache から親リンクの木を組む薄い層。読むだけで、ファイルは書き換えない。
 
@@ -39,8 +39,14 @@ export function treeSignature(cache: CachedMetadata | null): string | null {
 	return JSON.stringify([type, root, order, parent, longform]);
 }
 
-/** Vault の `type: issue-tree` のノートから組んだ木と、組んだときのノートごとの treeSignature。 */
-export function readForest(app: App): { forest: ParentLinkForest; signatures: Map<string, string> } {
+/**
+ * Vault の `type: issue-tree` のノートから組んだ木と、組んだときのノートごとの treeSignature。
+ * recent（パス → このセッションで書いたばかりの居場所）があれば、cache より優先する（cache がまだ読んでいない作ったばかりのノートも入れる）。
+ */
+export function readForest(
+	app: App,
+	recent: ReadonlyMap<string, ChildPlace> = new Map(),
+): { forest: ParentLinkForest; signatures: Map<string, string> } {
 	const vault = vaultNoteIndex(app);
 	const signatures = new Map<string, string>();
 	const notes = app.vault.getMarkdownFiles().flatMap((file): TreeNote[] => {
@@ -48,6 +54,20 @@ export function readForest(app: App): { forest: ParentLinkForest; signatures: Ma
 		const signature = treeSignature(cache);
 		if (signature !== null) signatures.set(file.path, signature);
 		const frontmatter = cache?.frontmatter;
+		const written = recent.get(file.path);
+		// cache がまだ読んでいない作ったばかりのノートも入れる。後から木のノートでなくなったものは入れない。
+		if (written && (!frontmatter || isIssueTreeNote(frontmatter))) {
+			const parent = readParentLink(app, file, cache, vault);
+			return [{
+				path: file.path,
+				root: false,
+				order: written.order,
+				// 親を変えずに order だけ書いたノートは、今のリンク（あいまいかどうか）をそのまま使う。書いたリンクは一意に解ける。
+				parent: parent.kind === 'link' && parent.resolvedPath === written.parentPath
+					? parent
+					: { kind: 'link', link: noteName(written.parentPath), resolvedPath: written.parentPath, ambiguous: false },
+			}];
+		}
 		if (!isIssueTreeNote(frontmatter)) return [];
 		return [{
 			path: file.path,
