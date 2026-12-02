@@ -19,6 +19,7 @@ interface E2EObsidianApp {
     getFileByPath(path: string): E2EFile | null
     getMarkdownFiles(): E2EFile[]
     create(path: string, data: string): Promise<E2EFile>
+    modify(file: E2EFile, data: string): Promise<void>
     createFolder(path: string): Promise<unknown>
     delete(file: E2EFile): Promise<void>
     getConfig(key: string): unknown

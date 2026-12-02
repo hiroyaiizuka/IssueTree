@@ -4,6 +4,8 @@ import { type ChildPlace, numericOrder } from './core/child-order';
 import { cachedPlaceKey } from './core/recent-writes';
 import { applyFocus, type FocusRecord, focusReversal, toggledFocus } from './core/focus';
 import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
+import { canStartTesting, type HitRecord, type HitWrite } from './core/start-testing';
+import { readHitKeys } from './core/hit-keys';
 import {
 	applyPlacementKeys,
 	MoveHistory,
@@ -19,7 +21,9 @@ import {
 } from './core/move-history';
 import { type NoteIndex, noteName, shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
+import { revertHit, writeHit } from './hit-writes';
 import { t } from './strings';
+import { today } from './today';
 import { TreeView } from './tree-view';
 import { readDiskFrontmatter, vaultNoteIndex } from './tree-location';
 import type { ParentLinkForest } from './core/parent-links';
@@ -64,8 +68,26 @@ export function toggleFocusCheck(app: App, mover: BranchMover): (checking: boole
 }
 
 /**
- * キーボードとドラッグで枝を動かし、★を付け外しし、パネルの取り消し・やり直しを受ける。書くのは動かした枝と、振り直しが要るときの兄弟の
- * `parent`・`order`、★ならその枝の `focus` だけ（processFrontMatter。ほかのキーと本文には触らない）。続けて押しても、前の書き込みが
+ * コマンド start-testing の checkCallback。パネルが前にあればパネルで選んでいる枝を、そうでなければ開いているノートを
+ * 検証中にする。木の枝（根を除く）で、当たりがあり、状態が `open`・`hit`・`miss` のときだけ出す。
+ */
+export function startTestingCheck(app: App, mover: BranchMover): (checking: boolean) => boolean {
+	return (checking) => {
+		const view = app.workspace.getActiveViewOfType(TreeView);
+		const path = view ? view.selectedBranch() : app.workspace.getActiveFile()?.path ?? null;
+		if (path === null) return false;
+		const frontmatter = app.metadataCache.getCache(path)?.frontmatter;
+		if (!isBranchNote(frontmatter) || !canStartTesting(readHitKeys(frontmatter, today()))) return false;
+		if (!view && !mover.inTree(path)) return false;
+		if (!checking) void mover.writeHit(path, { startTesting: true });
+		return true;
+	};
+}
+
+/**
+ * キーボードとドラッグで枝を動かし、★を付け外しし、当たりと状態を書き、パネルの取り消し・やり直しを受ける。書くのは動かした枝と、振り直しが
+ * 要るときの兄弟の `parent`・`order`、★ならその枝の `focus`、当たりと状態ならその枝の `hypothesis`・`verdict`・`updated` と本文の
+ * `## 答え合わせ` への 1 行だけ（hit-writes.ts）。続けて押しても、前の書き込みが
  * 終わってから、書いたばかりの値を重ねた木で次を決める（RecentChildWrites）ので、`order` が重ならない。
  */
 export class BranchMover {
@@ -115,6 +137,19 @@ export class BranchMover {
 	/** その枝の★を付け外しする。書いたら true。木の枝でない（根・木の外）ときは何も書かずに false。 */
 	toggleFocus(path: string): Promise<boolean> {
 		return this.enqueue(() => this.runToggleFocus(path));
+	}
+
+	/** その枝に当たりと状態を書く（「この当たりを確かめ始める」「当たりを書く…」）。書いたら true。木の枝でなければ何も書かずに false。 */
+	writeHit(path: string, write: HitWrite): Promise<boolean> {
+		return this.enqueue(async () => {
+			if (this.readForest().forest.place(path)?.kind !== 'branch') {
+				new Notice(t.hitChanged(noteName(path)));
+				return false;
+			}
+			const record = await writeHit(this.app, path, write);
+			if (record) this.history.push(record);
+			return record !== null;
+		});
 	}
 
 	/** ドラッグで落とした枝を、キーボードと同じ規則で書く。落とせない所（自分の子孫の中・今と同じ位置）なら何も書かずに false。 */
@@ -206,14 +241,33 @@ export class BranchMover {
 			new Notice(t.undoInOtherTree(noteName(subject)));
 			return null;
 		}
-		const done = record.kind === 'move' ? await this.undoMove(record, direction) : await this.undoFocus(record, direction);
-		if (!done) return null;
-		if (direction === 'undo') this.history.undid(record);
-		else this.history.redid(record);
+		const next = await this.reverse(record, direction);
+		if (!next) return null;
+		if (direction === 'undo') this.history.undid(record, next);
+		else this.history.redid(record, next);
 		const name = noteName(subject);
-		if (record.kind === 'move') new Notice(direction === 'undo' ? t.undidMove(name) : t.redidMove(name));
-		else new Notice(direction === 'undo' ? t.undidFocus(name) : t.redidFocus(name));
+		const [undid, redid] = record.kind === 'move'
+			? [t.undidMove, t.redidMove]
+			: record.kind === 'focus' ? [t.undidFocus, t.redidFocus] : [t.undidHit, t.redidHit];
+		new Notice(direction === 'undo' ? undid(name) : redid(name));
 		return record;
+	}
+
+	/** 手を書き戻す。書き戻せたら、その後に覚えておく手（書き戻せなければ null）。 */
+	private async reverse(record: PanelRecord, direction: 'undo' | 'redo'): Promise<PanelRecord | null> {
+		switch (record.kind) {
+			case 'move': return await this.undoMove(record, direction) ? record : null;
+			case 'focus': return await this.undoFocus(record, direction) ? record : null;
+			case 'hit': return this.undoHit(record, direction);
+		}
+	}
+
+	/** 当たりと状態を書き戻す。外から書き換わっていたら書かない（★と同じ規則）。 */
+	private async undoHit(record: HitRecord, direction: 'undo' | 'redo'): Promise<HitRecord | null> {
+		const result = await revertHit(this.app, record, direction);
+		if (result === 'changed') this.stop(t.hitUndoChanged(noteName(record.path)));
+		else if (result === 'failed') this.stop(t.hitUndoFailed(noteName(record.path)));
+		return typeof result === 'string' ? null : result;
 	}
 
 	/** ★の付け外しを書き戻す。今の `focus` が付け外しの後（やり直しなら前）と違えば、外から書き換わったので書かない。 */

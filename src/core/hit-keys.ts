@@ -47,7 +47,8 @@ export function readHitKeys(frontmatter: Readonly<Record<string, unknown>> | nul
 	};
 }
 
-function isBlank(value: unknown): boolean {
+/** 無い・null・空白だけの文字列。 */
+export function isBlank(value: unknown): boolean {
 	return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 }
 

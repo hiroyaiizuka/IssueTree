@@ -1,8 +1,9 @@
 import type { ChildPlace } from './child-order';
 import type { FocusRecord } from './focus';
+import type { HitRecord } from './start-testing';
 
 // パネルの取り消しとやり直し。frontmatter の書き込みにはエディタの取り消しが効かないので、
-// パネルで動かした手と★の付け外しを覚えておき、前の `parent`・`order`（か `focus`）を書き戻す。
+// パネルで動かした手・★の付け外し・当たりと状態の書き込みを覚えておき、前の値を書き戻す。
 
 /** frontmatter の `parent` と `order` の値そのもの。undefined はキーが無い。 */
 export interface PlacementKeys {
@@ -61,10 +62,10 @@ export function reversals(record: MoveRecord, direction: 'undo' | 'redo'): Rever
 		: { path, expected: before.keys, from: before.place, write: after }));
 }
 
-/** パネルの取り消しに積む手：移動か、★の付け外し。 */
-export type PanelRecord = MoveRecord | FocusRecord;
+/** パネルの取り消しに積む手：移動か、★の付け外しか、当たりと状態の書き込み。 */
+export type PanelRecord = MoveRecord | FocusRecord | HitRecord;
 
-/** 取り消した後に選ぶ枝（動かした枝か、★を付け外しした枝）。 */
+/** 取り消した後に選ぶ枝（動かした枝か、書いた枝）。 */
 export function recordSubject(record: PanelRecord): string {
 	return record.kind === 'move' ? record.moved : record.path;
 }
@@ -87,10 +88,11 @@ export class MoveHistory {
 		return this.done[this.done.length - 1] ?? null;
 	}
 
-	undid(record: PanelRecord): void {
+	/** next は取り消した後に覚えておく手（取り消しで中身が変わったとき。既定は同じ手）。 */
+	undid(record: PanelRecord, next: PanelRecord = record): void {
 		if (this.done[this.done.length - 1] !== record) return;
 		this.done.pop();
-		this.undone.push(record);
+		this.undone.push(next);
 	}
 
 	/** 次にやり直す手（やり直せたら redid を呼ぶ）。 */
@@ -98,10 +100,11 @@ export class MoveHistory {
 		return this.undone[this.undone.length - 1] ?? null;
 	}
 
-	redid(record: PanelRecord): void {
+	/** next はやり直した後に覚えておく手（やり直しで本文に足し直した行など。既定は同じ手）。 */
+	redid(record: PanelRecord, next: PanelRecord = record): void {
 		if (this.undone[this.undone.length - 1] !== record) return;
 		this.undone.pop();
-		this.done.push(record);
+		this.done.push(next);
 	}
 
 	/** 外から書き換わって手順をたどれなくなったとき、覚えた手をみな捨てる。 */
