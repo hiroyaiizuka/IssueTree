@@ -166,6 +166,11 @@ export class BranchDrag {
 
 	private onMove(session: Session, event: PointerEvent): void {
 		if (this.session !== session || event.pointerId !== session.pointerId) return;
+		// 主ボタンが上がっているのに動いた（ほかのボタンを押したまま離した・離しが届かなかった）なら、どこにも落とさずにやめる。
+		if ((event.buttons & 1) === 0) {
+			this.cancel();
+			return;
+		}
 		session.at = { x: event.clientX, y: event.clientY };
 		if (!session.started) {
 			if (Math.hypot(session.at.x - session.start.x, session.at.y - session.start.y) < START_DISTANCE) return;
@@ -317,10 +322,15 @@ export class BranchDrag {
 			session.frame = null;
 			if (this.session !== session) return;
 			const { scroller } = this.host;
+			const step = edgeStep(scroller.getBoundingClientRect(), session.at);
+			const atEnd = step < 0 ? scroller.scrollTop <= 0 : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+			// 帯を出たか、端に着いたら止まる（次にポインタが動いたら、また確かめる）。
+			if (step === 0 || atEnd) return;
 			const before = scroller.scrollTop;
-			scroller.scrollTop = before + edgeStep(scroller.getBoundingClientRect(), session.at);
-			// 帯を出たか、端まで来て動かなければ止まる（次にポインタが動いたら、また確かめる）。
+			scroller.scrollTop = before + step;
+			// 動いたら落とす先を決め直す（その中で次のフレームを頼む）。丸められて動かなくても、帯の中にいる間は続ける。
 			if (scroller.scrollTop !== before) this.update(session);
+			else this.keepScrolling(session);
 		});
 	}
 
@@ -363,12 +373,16 @@ export class BranchDrag {
 
 	/** 1 段の幅。行と同じ形の見えない要素を list に置き、親の行と子の行の書き始めの差を測る（パネルの CSS とテーマのとおり）。 */
 	private indentWidth(list: HTMLElement, rtl: boolean): number {
-		const probe = list.createDiv({ cls: 'tree-item issue-tree-branch issue-tree-indent-probe' });
-		const parent = probe.createDiv({ cls: 'tree-item-self' }).getBoundingClientRect();
-		const child = probe.createDiv({ cls: 'tree-item-children' }).createDiv({ cls: 'tree-item-self' }).getBoundingClientRect();
+		const self = 'tree-item-self is-clickable issue-tree-branch-self';
+		const probe = list.createDiv({ cls: 'tree-item issue-tree-branch mod-collapsible issue-tree-indent-probe' });
+		const parentSelf = probe.createDiv({ cls: self });
+		const childSelf = probe.createDiv({ cls: 'tree-item-children' }).createDiv({ cls: 'tree-item issue-tree-branch' }).createDiv({ cls: self });
+		const parent = parentSelf.getBoundingClientRect();
+		const child = childSelf.getBoundingClientRect();
 		probe.remove();
 		const width = rtl ? parent.right - child.right : child.left - parent.left;
-		return width > 0 ? width : 1;
+		// テーマが段を付けない（幅が 0）なら、横のずらしで段を変えすぎないよう 16px とみなす。
+		return width > 0 ? width : 16;
 	}
 }
 
