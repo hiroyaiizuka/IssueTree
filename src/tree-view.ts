@@ -43,9 +43,8 @@ export class TreeView extends ItemView {
 	// 同期やフォルダの改名で create・rename・delete がまとめて来ても、組み直しは 1 回にする。
 	private readonly refreshSoon = debounce(() => this.refresh(), 100, true);
 	private renderedKey = '';
-	private renderedDay = '';
 	/** 描いている枝の行ごとに、当たりの部分を今の frontmatter で描き直す関数（パス → 関数）。 */
-	private readonly hitRows = new Map<string, () => void>();
+	private readonly hitRows = new Map<string, (day: string) => void>();
 
 	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions) {
 		super(leaf);
@@ -79,7 +78,7 @@ export class TreeView extends ItemView {
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
 			if (treeSignature(cache) !== (this.signatures.get(file.path) ?? null)) this.rebuild();
 			// 当たりのキーだけが変わったときは、木を組み直さずにその 1 枚の行だけ描き直す。
-			this.hitRows.get(file.path)?.();
+			this.hitRows.get(file.path)?.(today());
 		}));
 		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
 		this.registerEvent(vault.on('rename', (file) => this.rebuildFor(file)));
@@ -87,9 +86,10 @@ export class TreeView extends ItemView {
 
 		this.file = workspace.getActiveFile();
 		this.rebuild();
-		// 判定日が来た印は日付で変わるので、パネルを開いたまま日付が変わったら描き直す。
+		// 判定日が来た印は日付で変わるので、パネルを開いたまま日付が変わったら、印の変わる行だけ描き直す。
 		this.registerInterval(window.setInterval(() => {
-			if (today() !== this.renderedDay) this.refresh();
+			const day = today();
+			for (const update of this.hitRows.values()) update(day);
 		}, 60_000));
 		// 起動時にパネルが復元されると、ノートより先に開くことがある。create は Vault を読み込む間
 		// 既にあるファイルごとにも来るので、レイアウトが整ってから受ける。
@@ -126,12 +126,10 @@ export class TreeView extends ItemView {
 			this.indexes = readLongformIndexes(this.app);
 		}
 		const state = this.stateFor(this.forest);
-		// 同じ中身なら描き直さない（スクロールの位置を保つ）。日付が変わったら、判定日が来た印のために描き直す。
-		const day = today();
-		const key = JSON.stringify([state, day]);
+		// 同じ中身なら描き直さない（スクロールの位置を保つ）。
+		const key = JSON.stringify(state);
 		if (key === this.renderedKey) return;
 		this.renderedKey = key;
-		this.renderedDay = day;
 		this.render(state);
 	}
 
@@ -202,6 +200,7 @@ export class TreeView extends ItemView {
 
 	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined, addable: boolean): void {
 		const list = this.contentEl.createDiv({ cls: 'issue-tree-branches' });
+		const day = today();
 		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[], prefix: string) => {
 			level.forEach((node, i) => {
 				const number = `${prefix}${i + 1}`;
@@ -213,7 +212,7 @@ export class TreeView extends ItemView {
 				);
 				self.toggleClass('is-active', node.path === active?.path);
 				self.createSpan({ cls: 'issue-tree-number', text: number });
-				this.trackHitRow(self.createDiv({ cls: 'tree-item-inner issue-tree-body' }), node);
+				this.trackHitRow(self.createDiv({ cls: 'tree-item-inner issue-tree-body' }), node, day);
 				if (node.ambiguousParent) {
 					// 押すと「親を付ける」（今解けている親が選ばれた状態で開く）。親があいまいな枝は、木に載っていても
 					// 親の無い枝の下にあっても、親を付けられる（canAttachParent）。
@@ -234,18 +233,18 @@ export class TreeView extends ItemView {
 	}
 
 	/** 枝の名前と当たりの部分を描き、当たりのキーが変わったときに描き直せるようにする。 */
-	private trackHitRow(body: HTMLElement, node: IssueTreeNode): void {
+	private trackHitRow(body: HTMLElement, node: IssueTreeNode, day: string): void {
 		let shown = '';
-		const update = (day = today()) => {
-			const keys = readHitKeys(this.app.metadataCache.getCache(node.path)?.frontmatter, day);
+		const update = (date: string) => {
+			const keys = readHitKeys(this.app.metadataCache.getCache(node.path)?.frontmatter, date);
 			const key = JSON.stringify(keys);
 			if (key === shown) return;
 			shown = key;
 			body.empty();
 			renderBranchBody(body, node.name, keys);
 		};
-		update(this.renderedDay);
-		this.hitRows.set(node.path, () => update());
+		update(day);
+		this.hitRows.set(node.path, update);
 	}
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
@@ -289,7 +288,7 @@ const VERDICT_TEXT: Record<Verdict, string> = {
 /** 1 行目に★と名前、2 行目に状態のバッジ・当たり 1 行・判定日の印。keys が null（根）なら名前だけ。 */
 function renderBranchBody(body: HTMLElement, name: string, keys: HitKeys | null): void {
 	const head = body.createDiv({ cls: 'issue-tree-head' });
-	if (keys?.focus) head.createSpan({ cls: 'issue-tree-focus', text: '★', attr: { 'aria-label': t.focused } });
+	if (keys?.focus) head.createSpan({ cls: 'issue-tree-focus', text: '★', attr: { 'role': 'img', 'aria-label': t.focused } });
 	head.createSpan({ cls: 'issue-tree-name', text: name });
 	if (!keys) return;
 
