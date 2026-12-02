@@ -286,6 +286,14 @@
 	user-select: none;
 }
 
+/* 1 段の幅を測るための、見えない行（ドラッグを始めたときに置いてすぐ外す）。 */
+.issue-tree-view .issue-tree-indent-probe {
+	position: absolute;
+	inset-inline: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+
 .issue-tree-view .issue-tree-drag-source {
 	opacity: 0.5;
 }
