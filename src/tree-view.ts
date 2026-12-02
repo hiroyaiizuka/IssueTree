@@ -1,10 +1,28 @@
-import { type App, debounce, ItemView, Keymap, moment, Notice, type PaneType, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
+import {
+	type App,
+	debounce,
+	ItemView,
+	Keymap,
+	type Modifier,
+	moment,
+	Notice,
+	type PaneType,
+	Scope,
+	setIcon,
+	type TAbstractFile,
+	TFile,
+	type ViewStateResult,
+	type WorkspaceLeaf,
+} from 'obsidian';
+import type { MoveKind } from './core/branch-moves';
 import { type HitKeys, readHitKeys, type Verdict } from './core/hit-keys';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
-import type { LongformIndex } from './core/longform-index';
+import { isRecord, type LongformIndex } from './core/longform-index';
+import { ancestorsOf, nextRow, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
 import { t } from './strings';
-import { longformIndexFor, readForest, readLongformIndexes, treeSignature } from './tree-location';
+import type { BranchMover } from './move-branch';
+import { longformIndexFor, readLongformIndexes, treeSignature } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
 
@@ -33,7 +51,10 @@ export async function revealTreeView(app: App): Promise<void> {
 	await app.workspace.ensureSideLeaf(TREE_VIEW_TYPE, 'right', { active: true, reveal: true });
 }
 
-/** 開いているノートの木を出すサイドパネル。読むだけで、ファイルは書き換えない。 */
+/**
+ * 開いているノートの木を出すサイドパネル。見る・選ぶ・折りたたむだけでは、ファイルを書き換えない。
+ * パネルが前にあるとき（このビューの葉が active のとき）だけ、キーで枝を選び、動かす。
+ */
 export class TreeView extends ItemView {
 	private file: TFile | null = null;
 	/** 組んだ木。ノートが変わったら捨て、次に出すときに組み直す（ノートを切り替えるだけなら組み直さない）。 */
@@ -47,9 +68,44 @@ export class TreeView extends ItemView {
 	private day = today();
 	/** 描いている枝の行ごとに、当たりの部分を今の frontmatter で描き直す関数（パス → 関数）。 */
 	private readonly hitRows = new Map<string, (day: string) => void>();
+	/** キーで選んでいる枝。開いているノートが変わると、そのノートになる。 */
+	private selected: string | null = null;
+	/** 折りたたんだ枝のパス。ビューの状態（getState）で持ち、ファイルには書かない。 */
+	private readonly collapsed = new Set<string>();
+	/** 描いている枝（木の根の直下か、親の無い枝）。 */
+	private shown: IssueTreeNode[] = [];
+	/** 描いている枝の行（パス → .tree-item）。 */
+	private readonly rows = new Map<string, HTMLElement>();
+	/** 描いているのが木の枝（動かせる）か。親の無い枝は木に入っていないので動かさない。 */
+	private movable = false;
+	/** 次に描いたときに見えるよう祖先を広げ、選ぶ枝。 */
+	private revealing: string | null = null;
 
-	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions) {
+	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions, private readonly mover: BranchMover) {
 		super(leaf);
+		this.scope = new Scope(this.app.scope);
+		const keys: [Modifier[], string, () => void][] = [
+			[[], 'ArrowUp', () => this.step('up')],
+			[[], 'ArrowDown', () => this.step('down')],
+			[[], 'Home', () => this.step('first')],
+			[[], 'End', () => this.step('last')],
+			[[], 'Enter', () => this.openSelected()],
+			[[], 'ArrowLeft', () => this.setCollapsed(this.selected, true)],
+			[[], 'ArrowRight', () => this.setCollapsed(this.selected, false)],
+			[['Alt'], 'ArrowUp', () => void this.moveSelected('up')],
+			[['Alt'], 'ArrowDown', () => void this.moveSelected('down')],
+			[[], 'Tab', () => void this.moveSelected('indent')],
+			[['Shift'], 'Tab', () => void this.moveSelected('outdent')],
+			[['Mod'], 'z', () => void this.undo('undo')],
+			[['Mod', 'Shift'], 'z', () => void this.undo('redo')],
+			[['Mod', 'Shift'], 'Z', () => void this.undo('redo')],
+		];
+		for (const [modifiers, key, run] of keys) {
+			this.scope.register(modifiers, key, () => {
+				run();
+				return false;
+			});
+		}
 	}
 
 	getViewType(): string {
@@ -64,6 +120,24 @@ export class TreeView extends ItemView {
 		return 'list-tree';
 	}
 
+	getState(): Record<string, unknown> {
+		return { ...super.getState(), collapsed: [...this.collapsed] };
+	}
+
+	async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		if (isRecord(state) && Array.isArray(state.collapsed)) {
+			this.collapsed.clear();
+			for (const path of state.collapsed) if (typeof path === 'string') this.collapsed.add(path);
+			for (const [path, item] of this.rows) this.showCollapsed(path, item);
+		}
+		await super.setState(state, result);
+	}
+
+	/** コマンドから動かすときの枝：パネルで選んでいる枝。 */
+	selectedBranch(): string | null {
+		return this.movable ? this.selected : null;
+	}
+
 	async onOpen(): Promise<void> {
 		const { workspace, metadataCache, vault } = this.app;
 		this.contentEl.addClass('issue-tree-view');
@@ -75,6 +149,7 @@ export class TreeView extends ItemView {
 		// file-open は埋め込みのノートでも来るので、開いているノートは workspace に聞く。
 		this.registerEvent(workspace.on('file-open', (file) => {
 			this.file = workspace.getActiveFile() ?? file;
+			this.selected = this.revealing = this.file?.path ?? null;
 			this.refresh();
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
@@ -83,10 +158,14 @@ export class TreeView extends ItemView {
 			this.hitRows.get(file.path)?.(today());
 		}));
 		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
-		this.registerEvent(vault.on('rename', (file) => this.rebuildFor(file)));
+		this.registerEvent(vault.on('rename', (file, oldPath) => {
+			this.followRename(oldPath, file.path);
+			this.rebuildFor(file);
+		}));
 		this.registerEvent(vault.on('delete', (file) => this.rebuildFor(file)));
 
 		this.file = workspace.getActiveFile();
+		this.selected = this.revealing = this.file?.path ?? null;
 		this.rebuild();
 		// 判定日が来た印は日付で変わるので、パネルを開いたまま日付が変わったら、印の変わる行だけ描き直す。
 		this.registerInterval(window.setInterval(() => {
@@ -102,6 +181,7 @@ export class TreeView extends ItemView {
 			this.registerEvent(vault.on('create', (file) => this.rebuildFor(file)));
 			if (wasReady) return;
 			this.file ??= workspace.getActiveFile();
+			this.selected ??= this.revealing = this.file?.path ?? null;
 			this.rebuild();
 		});
 	}
@@ -125,15 +205,20 @@ export class TreeView extends ItemView {
 		// フォルダごと消したときは、中のノートごとの delete が来ないことがある。
 		if (this.file && !this.app.vault.getFileByPath(this.file.path)) this.file = null;
 		if (!this.forest) {
-			({ forest: this.forest, signatures: this.signatures } = readForest(this.app));
+			({ forest: this.forest, signatures: this.signatures } = this.mover.readForest());
 			this.indexes = readLongformIndexes(this.app);
 		}
 		const state = this.stateFor(this.forest);
 		// 同じ中身なら描き直さない（スクロールの位置を保つ）。
 		const key = JSON.stringify(state);
-		if (key === this.renderedKey) return;
-		this.renderedKey = key;
-		this.render(state);
+		if (key !== this.renderedKey) {
+			this.renderedKey = key;
+			this.render(state);
+		}
+		if (this.revealing !== null) {
+			this.reveal(this.revealing);
+			this.revealing = null;
+		}
 	}
 
 	private stateFor(forest: ParentLinkForest): PanelState {
@@ -156,6 +241,9 @@ export class TreeView extends ItemView {
 		const root = this.contentEl;
 		root.empty();
 		this.hitRows.clear();
+		this.rows.clear();
+		this.shown = [];
+		this.movable = state.kind === 'tree';
 		switch (state.kind) {
 			case 'no-file':
 				root.createDiv({ cls: 'issue-tree-message', text: t.noFile });
@@ -204,6 +292,7 @@ export class TreeView extends ItemView {
 	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined, addable: boolean): void {
 		const list = this.contentEl.createDiv({ cls: 'issue-tree-branches' });
 		const day = this.day = today();
+		this.shown = nodes;
 		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[], prefix: string) => {
 			level.forEach((node, i) => {
 				const number = `${prefix}${i + 1}`;
@@ -214,6 +303,16 @@ export class TreeView extends ItemView {
 					node.path,
 				);
 				self.toggleClass('is-active', node.path === active?.path);
+				self.toggleClass('issue-tree-selected', node.path === this.selected);
+				this.rows.set(node.path, item);
+				const toggle = self.createSpan({ cls: 'issue-tree-collapse' });
+				if (node.children.length > 0) {
+					toggle.addClass('clickable-icon');
+					toggle.dataset.collapse = node.path;
+					setIcon(toggle, 'right-triangle');
+					item.addClass('mod-collapsible');
+					this.showCollapsed(node.path, item);
+				}
 				self.createSpan({ cls: 'issue-tree-number', text: number });
 				this.trackHitRow(self.createDiv({ cls: 'tree-item-inner issue-tree-body' }), node, day);
 				if (node.ambiguousParent) {
@@ -250,10 +349,104 @@ export class TreeView extends ItemView {
 		this.hitRows.set(node.path, update);
 	}
 
+	/** ↑↓・Home・End。折りたたんだ枝の子孫は飛ばす。 */
+	private step(direction: 'up' | 'down' | 'first' | 'last'): void {
+		this.select(nextRow(visibleRows(this.shown, this.collapsed), this.selected, direction));
+	}
+
+	private select(path: string | null): void {
+		if (this.selected !== null) this.rows.get(this.selected)?.querySelector('.issue-tree-branch-self')?.removeClass('issue-tree-selected');
+		this.selected = path;
+		const self = path === null ? null : this.rows.get(path)?.querySelector('.issue-tree-branch-self');
+		self?.addClass('issue-tree-selected');
+		self?.scrollIntoView({ block: 'nearest' });
+	}
+
+	private openSelected(): void {
+		if (this.selected === null || !this.rows.has(this.selected)) return;
+		const file = this.app.vault.getFileByPath(this.selected);
+		if (!file) {
+			new Notice(t.missingNote(this.rows.get(this.selected)?.querySelector<HTMLElement>('[data-name]')?.dataset.name ?? this.selected));
+			return;
+		}
+		void this.app.workspace.getLeaf(false).openFile(file);
+	}
+
+	/** ←→ と三角。子の無い枝では何もしない。選んでいた枝が隠れたら、折りたたんだ枝を選ぶ。 */
+	private setCollapsed(path: string | null, collapse: boolean): void {
+		const item = path === null ? undefined : this.rows.get(path);
+		if (path === null || !item?.hasClass('mod-collapsible') || this.collapsed.has(path) === collapse) return;
+		if (collapse) this.collapsed.add(path);
+		else this.collapsed.delete(path);
+		this.showCollapsed(path, item);
+		if (this.selected !== null && !visibleRows(this.shown, this.collapsed).includes(this.selected)) this.select(path);
+		this.app.workspace.requestSaveLayout();
+	}
+
+	private showCollapsed(path: string, item: HTMLElement): void {
+		if (!item.hasClass('mod-collapsible')) return;
+		const collapsed = this.collapsed.has(path);
+		item.toggleClass('is-collapsed', collapsed);
+		const toggle = item.querySelector<HTMLElement>(':scope > .issue-tree-branch-self > .issue-tree-collapse');
+		toggle?.toggleClass('is-collapsed', collapsed);
+		toggle?.setAttribute('aria-label', collapsed ? t.expand : t.collapse);
+	}
+
+	/** その枝が見えるよう祖先を広げ、選ぶ。 */
+	private reveal(path: string): void {
+		let changed = false;
+		for (const ancestor of ancestorsOf(this.shown, path)) {
+			if (!this.collapsed.delete(ancestor)) continue;
+			changed = true;
+			const item = this.rows.get(ancestor);
+			if (item) this.showCollapsed(ancestor, item);
+		}
+		if (changed) this.app.workspace.requestSaveLayout();
+		this.select(this.rows.has(path) ? path : null);
+	}
+
+	/** Alt+↑↓・Tab・Shift+Tab。動かした枝は選んだまま、新しい位置で見せる。 */
+	private async moveSelected(kind: MoveKind): Promise<void> {
+		const path = this.selectedBranch();
+		if (path === null || !(await this.mover.move(path, kind))) return;
+		this.showMoved(path);
+	}
+
+	private async undo(direction: 'undo' | 'redo'): Promise<void> {
+		const path = await this.mover.undo(direction);
+		if (path !== null) this.showMoved(path);
+	}
+
+	/** 書いたばかりの値を重ねた木で、待たずに描き直す（cache が追いつくのを待たない）。 */
+	showMoved(path: string): void {
+		this.selected = this.revealing = path;
+		this.refreshSoon.cancel();
+		this.forest = null;
+		this.refresh();
+	}
+
+	/** 改名・移動したノートとフォルダに、折りたたみと選んでいる枝を付いていかせる。 */
+	private followRename(oldPath: string, newPath: string): void {
+		const renamed = (path: string) => {
+			if (path === oldPath) return newPath;
+			return path.startsWith(`${oldPath}/`) ? `${newPath}${path.slice(oldPath.length)}` : path;
+		};
+		const collapsed = [...this.collapsed].map(renamed);
+		this.collapsed.clear();
+		for (const path of collapsed) this.collapsed.add(path);
+		if (this.selected !== null) this.selected = renamed(this.selected);
+	}
+
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
 		const target = event.target instanceof Element ? event.target : null;
 		// 中クリックや Mod クリックは、ボタンを動かさない。枝の上ならノートを開く（行と同じ）。
 		const plain = paneType === false;
+		const toggle = target?.closest<HTMLElement>('[data-collapse]');
+		if (toggle) {
+			const path = toggle.dataset.collapse ?? null;
+			if (plain) this.setCollapsed(path, !this.collapsed.has(path ?? ''));
+			return;
+		}
 		if (target?.closest('.issue-tree-import-button')) {
 			if (plain && this.file) this.actions.importFor(this.file);
 			return;

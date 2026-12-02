@@ -82,6 +82,20 @@ const en = {
 	dueHint: (date: string) => `Check by ${date}.`,
 	checkByUnreadable: 'Unreadable check date',
 	checkByUnreadableHint: 'check_by must be a date written as YYYY-MM-DD.',
+	moveBranchUp: 'Move branch up',
+	moveBranchDown: 'Move branch down',
+	indentBranch: 'Indent branch',
+	outdentBranch: 'Unindent branch',
+	renumbering: (count: number, parent: string) => `Writing order to ${count} notes under "${parent}", renumbered 10, 20, 30 …`,
+	moveFailed: (name: string) => `Could not move "${name}". It may have changed; check the tree and try again.`,
+	nothingToUndo: 'No move in the tree to undo.',
+	nothingToRedo: 'No move in the tree to redo.',
+	undidMove: (name: string) => `Undid the move of "${name}".`,
+	redidMove: (name: string) => `Redid the move of "${name}".`,
+	undoChanged: (name: string) => `"${name}" changed after the move, so nothing was written. The moves remembered for undo are cleared.`,
+	undoFailed: (name: string) => `Could not write "${name}" back, so the undo stopped. The moves remembered for undo are cleared.`,
+	collapse: 'Collapse',
+	expand: 'Expand',
 };
 
 const ja: typeof en = {
@@ -166,6 +180,20 @@ const ja: typeof en = {
 	dueHint: (date: string) => `判定日は ${date} です。`,
 	checkByUnreadable: '判定日が読めない',
 	checkByUnreadableHint: 'check_by は YYYY-MM-DD の日付にしてください。',
+	moveBranchUp: '枝を上へ動かす',
+	moveBranchDown: '枝を下へ動かす',
+	indentBranch: '枝を一段下げる（Indent）',
+	outdentBranch: '枝を一段上げる（Unindent）',
+	renumbering: (count: number, parent: string) => `「${parent}」の下の ${count} 枚に、10、20、30 … と振り直した order を書きます。`,
+	moveFailed: (name: string) => `「${name}」を動かせませんでした。書き換わったかもしれません。木を見てから、もう一度押してください。`,
+	nothingToUndo: '取り消す移動がありません。',
+	nothingToRedo: 'やり直す移動がありません。',
+	undidMove: (name: string) => `「${name}」の移動を取り消しました。`,
+	redidMove: (name: string) => `「${name}」の移動をやり直しました。`,
+	undoChanged: (name: string) => `「${name}」が移動の後に書き換わったので、何も書きませんでした。取り消しのために覚えていた移動は消しました。`,
+	undoFailed: (name: string) => `「${name}」を書き戻せなかったので、取り消しを止めました。取り消しのために覚えていた移動は消しました。`,
+	collapse: '折りたたむ',
+	expand: '広げる',
 };
 
 export const t = getLanguage().startsWith('ja') ? ja : en;
