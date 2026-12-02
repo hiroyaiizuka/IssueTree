@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planMove } from '../src/core/branch-moves';
+import { type MoveKind, planDrop, planMove } from '../src/core/branch-moves';
 import { buildForest, type TreeNote } from '../src/core/parent-links';
 
 const root = (path: string): TreeNote => ({ path, root: true, order: null, parent: { kind: 'none' } });
@@ -108,5 +108,80 @@ describe('planMove', () => {
 	it('does not outdent a branch right under the root', () => {
 		expect(planMove(forest, 'A.md', 'outdent')).toBeNull();
 		expect(planMove(forest, 'C.md', 'outdent')).toBeNull();
+	});
+});
+
+describe('planDrop', () => {
+	it('puts a branch between two siblings of another parent, writing its parent and the order halfway', () => {
+		expect(planDrop(forest, 'B.md', { kind: 'between', parentPath: 'A.md', after: 'a1.md' })).toEqual({
+			moved: 'B.md',
+			renumbered: false,
+			writes: [{ path: 'B.md', from: { parentPath: '根.md', order: 20 }, place: { parentPath: 'A.md', order: 15 }, writesParent: true }],
+		});
+		expect(planDrop(forest, 'a2.md', { kind: 'between', parentPath: 'A.md', after: null })).toEqual({
+			moved: 'a2.md',
+			renumbered: false,
+			writes: [{ path: 'a2.md', from: { parentPath: 'A.md', order: 20 }, place: { parentPath: 'A.md', order: 0 }, writesParent: false }],
+		});
+	});
+
+	it('puts a branch at the end of the children of the branch it is dropped into, by the append rule', () => {
+		expect(planDrop(forest, 'C.md', { kind: 'into', parentPath: 'A.md' })).toEqual({
+			moved: 'C.md',
+			renumbered: false,
+			writes: [{ path: 'C.md', from: { parentPath: '根.md', order: null }, place: { parentPath: 'A.md', order: 30 }, writesParent: true }],
+		});
+		// b1 と b2 は order を持たないので、order を書かない（消す）。
+		expect(planDrop(forest, 'a1.md', { kind: 'into', parentPath: 'B.md' })).toEqual({
+			moved: 'a1.md',
+			renumbered: false,
+			writes: [{ path: 'a1.md', from: { parentPath: 'A.md', order: 10 }, place: { parentPath: 'B.md', order: null }, writesParent: true }],
+		});
+	});
+
+	it('moves a branch dropped into its own parent to the end of its siblings, or writes nothing if it is already there', () => {
+		expect(planDrop(forest, 'a1.md', { kind: 'into', parentPath: 'A.md' })).toEqual({
+			moved: 'a1.md',
+			renumbered: false,
+			writes: [{ path: 'a1.md', from: { parentPath: 'A.md', order: 10 }, place: { parentPath: 'A.md', order: 30 }, writesParent: false }],
+		});
+		expect(planDrop(forest, 'a2.md', { kind: 'into', parentPath: 'A.md' })).toBeNull();
+	});
+
+	it('writes nothing for a drop into the branch itself or its descendants, which would make a loop', () => {
+		expect(planDrop(forest, 'B.md', { kind: 'into', parentPath: 'B.md' })).toBeNull();
+		expect(planDrop(forest, 'B.md', { kind: 'into', parentPath: 'b2x.md' })).toBeNull();
+		expect(planDrop(forest, 'B.md', { kind: 'between', parentPath: 'b2.md', after: 'b2x.md' })).toBeNull();
+	});
+
+	it('writes nothing for a drop where the branch already is, the root, a branch off the tree, or a sibling that is not there', () => {
+		expect(planDrop(forest, 'B.md', { kind: 'between', parentPath: '根.md', after: 'A.md' })).toBeNull();
+		expect(planDrop(forest, 'A.md', { kind: 'between', parentPath: '根.md', after: null })).toBeNull();
+		expect(planDrop(forest, '根.md', { kind: 'into', parentPath: 'A.md' })).toBeNull();
+		expect(planDrop(forest, '迷子の弟.md', { kind: 'into', parentPath: 'A.md' })).toBeNull();
+		expect(planDrop(forest, 'A.md', { kind: 'into', parentPath: '迷子.md' })).toBeNull();
+		expect(planDrop(forest, 'C.md', { kind: 'between', parentPath: 'A.md', after: 'b1.md' })).toBeNull();
+	});
+
+	it('renumbers the siblings when the drop lands next to one without order', () => {
+		expect(planDrop(forest, 'a1.md', { kind: 'between', parentPath: 'B.md', after: 'b1.md' })).toEqual({
+			moved: 'a1.md',
+			renumbered: true,
+			writes: [
+				{ path: 'a1.md', from: { parentPath: 'A.md', order: 10 }, place: { parentPath: 'B.md', order: 20 }, writesParent: true },
+				{ path: 'b1.md', from: { parentPath: 'B.md', order: null }, place: { parentPath: 'B.md', order: 10 }, writesParent: false },
+				{ path: 'b2.md', from: { parentPath: 'B.md', order: null }, place: { parentPath: 'B.md', order: 30 }, writesParent: false },
+			],
+		});
+	});
+
+	it('gives the same plan as the keyboard for the same place', () => {
+		const same: [string, MoveKind, Parameters<typeof planDrop>[2]][] = [
+			['B.md', 'up', { kind: 'between', parentPath: '根.md', after: null }],
+			['a1.md', 'down', { kind: 'between', parentPath: 'A.md', after: 'a2.md' }],
+			['B.md', 'indent', { kind: 'into', parentPath: 'A.md' }],
+			['b2x.md', 'outdent', { kind: 'between', parentPath: 'B.md', after: 'b2.md' }],
+		];
+		for (const [path, kind, target] of same) expect(planDrop(forest, path, target)).toEqual(planMove(forest, path, kind));
 	});
 });
