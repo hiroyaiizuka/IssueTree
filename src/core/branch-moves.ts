@@ -1,5 +1,5 @@
 import { appendOrder, type ChildPlace, insertOrder, type Sibling } from './child-order';
-import { type ParentLinkForest, parentChoices } from './parent-links';
+import type { ParentLinkForest } from './parent-links';
 
 // キーボードで枝を動かす規則（docs/requirements.md の 4.1「キーボードで動かす」）。
 // どこへ動かし、どのノートに何を書くかを決めるだけで、書くのは呼び出し側。
@@ -50,8 +50,8 @@ export function planMove(forest: ParentLinkForest, path: string, kind: MoveKind)
 		}
 		case 'indent': {
 			const target = siblings[index - 1];
-			// 1 つ上の兄弟は自分の子孫になりえないが、輪を作らないよう「親を付ける」と同じ選べる親で確かめる。
-			if (!target || !parentChoices(forest.trees, path).some((choice) => choice.path === target.path)) return null;
+			// 1 つ上の兄弟は自分の子孫になりえないが、輪を作らないよう、相手の根までの道に自分がいないことを確かめる。
+			if (!target || isWithin(forest, target.path, path)) return null;
 			const order = appendOrder(forest.children(target.path).map((child) => child.order));
 			return { moved: path, renumbered: false, writes: [{ path, from, place: { parentPath: target.path, order }, writesParent: true }] };
 		}
@@ -65,6 +65,12 @@ export function planMove(forest: ParentLinkForest, path: string, kind: MoveKind)
 			return between(placed, to, from, grandparentPath, true);
 		}
 	}
+}
+
+/** path が ancestor 自身か、その子孫か。 */
+function isWithin(forest: ParentLinkForest, path: string, ancestor: string): boolean {
+	const place = forest.place(path);
+	return path === ancestor || (place?.kind === 'branch' && place.trail.some((node) => node.path === ancestor));
 }
 
 /** 間に入れる規則で書くこと。placed[index] が動かす枝で、from はその書く前の居場所。動かした枝を先頭に置く。 */

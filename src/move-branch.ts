@@ -1,8 +1,7 @@
-import { type App, getFrontMatterInfo, Notice, parseYaml } from 'obsidian';
+import { type App, Notice } from 'obsidian';
 import { type MoveKind, planMove, type PlacementWrite } from './core/branch-moves';
 import type { ChildPlace } from './core/child-order';
 import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
-import { isRecord } from './core/longform-index';
 import {
 	applyPlacementKeys,
 	MoveHistory,
@@ -16,7 +15,8 @@ import { type NoteIndex, noteName, shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
 import { TreeView } from './tree-view';
-import { vaultNoteIndex } from './tree-location';
+import { readDiskFrontmatter, vaultNoteIndex } from './tree-location';
+import type { ParentLinkForest } from './core/parent-links';
 
 /**
  * コマンド move-branch-up・move-branch-down・indent-branch・outdent-branch の checkCallback。
@@ -46,6 +46,7 @@ export function moveBranchCheck(app: App, mover: BranchMover, kind: MoveKind): (
 export class BranchMover {
 	private readonly history = new MoveHistory();
 	private queue: Promise<unknown> = Promise.resolve();
+	private checking: ParentLinkForest | null = null;
 
 	constructor(private readonly app: App, private readonly writes: RecentChildWrites) {}
 
@@ -54,8 +55,13 @@ export class BranchMover {
 		return this.writes.readForest(this.app);
 	}
 
+	/** コマンドの一覧を開くと 4 つのコマンドが続けて聞くので、同じ一続きの処理の中では組んだ木を使い回す。 */
 	canMove(path: string, kind: MoveKind): boolean {
-		return planMove(this.readForest().forest, path, kind) !== null;
+		if (!this.checking) {
+			this.checking = this.readForest().forest;
+			window.setTimeout(() => (this.checking = null));
+		}
+		return planMove(this.checking, path, kind) !== null;
 	}
 
 	/** 1 枚でも書いたら true。動かせない位置（先頭で Alt+↑ など）なら何も書かずに false。 */
@@ -140,19 +146,11 @@ export class BranchMover {
 	/** ファイルの中身から読んだ `parent` と `order`。木の枝でなくなっていれば null。 */
 	private async readKeys(path: string): Promise<PlacementKeys | null> {
 		const file = this.app.vault.getFileByPath(path);
-		if (!file) return null;
-		try {
-			const frontmatter: unknown = parseYaml(getFrontMatterInfo(await this.app.vault.read(file)).frontmatter);
-			return isRecord(frontmatter) && isBranchNote(frontmatter) ? placementKeys(frontmatter) : null;
-		} catch {
-			return null;
-		}
+		const frontmatter = file && await readDiskFrontmatter(this.app, file);
+		return frontmatter && isBranchNote(frontmatter) ? placementKeys(frontmatter) : null;
 	}
 
-	/**
-	 * 1 枚のノートの `parent`・`order` を next の返す値にする。next が null を返す（書く値が決まらない）か、
-	 * 木の枝でなくなっていれば書かない。processFrontMatter は何も変えなくてもファイルを書き直すので、先に中身を読んで外す。
-	 */
+	/** 1 枚のノートの `parent`・`order` を next の返す値にする。next が null を返すか、木の枝でなくなっていれば書かない。 */
 	private async writeNote(
 		path: string,
 		next: (current: PlacementKeys) => PlacementKeys | null,
@@ -160,11 +158,12 @@ export class BranchMover {
 		to: ChildPlace,
 		index: NoteIndex,
 	): Promise<NoteChange | null> {
+		// 呼ぶ前に readKeys で今も木の枝かを確かめておく（processFrontMatter は何も変えなくてもファイルを書き直す）。
 		const file = this.app.vault.getFileByPath(path);
-		const current = await this.readKeys(path);
-		if (!file || !current || next(current) === null) return null;
+		if (!file) return null;
 		const cached = this.writes.cachedPlace(this.app, path, index);
 		let change = null as NoteChange | null;
+		let undoRecord: (() => void) | null = null;
 		try {
 			await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 				if (!isBranchNote(frontmatter)) return;
@@ -173,12 +172,14 @@ export class BranchMover {
 				if (!after) return;
 				applyPlacementKeys(frontmatter, after);
 				change = { path, before: { keys: before, place: from }, after: { keys: placementKeys(frontmatter), place: to } };
+				// ファイルに書く前に覚える。書いている間は cache がそのノートを持たないので、その間に木を組んでも枝が消えない。
+				undoRecord = this.writes.record(path, to, cached);
 			});
 		} catch (error) {
 			console.error(`IssueTree: could not move ${path}`, error);
+			(undoRecord as (() => void) | null)?.();
 			return null;
 		}
-		if (change) this.writes.record(path, to, cached);
 		return change;
 	}
 }

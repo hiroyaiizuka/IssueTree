@@ -1,7 +1,7 @@
-import { type App, type CachedMetadata, getLinkpath, type TFile } from 'obsidian';
+import { type App, type CachedMetadata, getFrontMatterInfo, getLinkpath, parseYaml, type TFile } from 'obsidian';
 import { type ChildPlace, numericOrder } from './core/child-order';
 import { type IssueTree, isIssueTreeNote } from './core/issue-tree';
-import { type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
+import { isRecord, type LongformIndex, readLongformIndex, scenePath } from './core/longform-index';
 import { buildForest, type NotePlace, type ParentLink, type ParentLinkForest, type TreeNote } from './core/parent-links';
 import { indexNotes, isAmbiguousLink, type NoteIndex, noteName } from './core/vault-links';
 
@@ -55,8 +55,8 @@ export function readForest(
 		if (signature !== null) signatures.set(file.path, signature);
 		const frontmatter = cache?.frontmatter;
 		const written = recent.get(file.path);
-		// cache がまだ読んでいない作ったばかりのノートも入れる。後から木のノートでなくなったものは入れない。
-		if (written && (!frontmatter || isIssueTreeNote(frontmatter))) {
+		// cache がまだ読んでいない（作ったばかり・書いた直後）ノートも入れる。読み直して木のノートでなくなったものは入れない。
+		if (written && (!cache || isIssueTreeNote(frontmatter))) {
 			const parent = readParentLink(app, file, cache, vault);
 			return [{
 				path: file.path,
@@ -77,6 +77,16 @@ export function readForest(
 		}];
 	});
 	return { forest: buildForest(notes), signatures };
+}
+
+/** ファイルの中身から読んだ frontmatter。cache は書いた後に遅れるので、書く直前の確かめに使う。読めなければ null。 */
+export async function readDiskFrontmatter(app: App, file: TFile): Promise<Record<string, unknown> | null> {
+	try {
+		const frontmatter: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
+		return isRecord(frontmatter) ? frontmatter : null;
+	} catch {
+		return null;
+	}
 }
 
 /** そのノートの木の中での居場所。`type: issue-tree` でないノートでは null。 */

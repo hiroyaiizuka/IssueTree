@@ -144,7 +144,10 @@ export class TreeView extends ItemView {
 	/** コマンドを出すか。パネルが組んだ木で決める（コマンドの一覧を開くたびに Vault を読み直さない）。 */
 	canMoveSelected(kind: MoveKind): boolean {
 		const path = this.selectedBranch();
-		return path !== null && this.forest !== null && planMove(this.forest, path, kind) !== null;
+		if (path === null) return false;
+		// 外の変更で組み直しを待っている間も、コマンドを落とさない。
+		this.forest ??= this.mover.readForest().forest;
+		return planMove(this.forest, path, kind) !== null;
 	}
 
 	async onOpen(): Promise<void> {
@@ -414,9 +417,9 @@ export class TreeView extends ItemView {
 		this.select(this.rows.has(path) ? path : null);
 	}
 
-	/** 動かせる木を出していないとき（親の無い枝）は Tab を受けず、パネルのボタンへフォーカスを移せるようにする。 */
+	/** 動かせる枝を選んでいないとき（親の無い枝・根を開いたまま）は Tab を受けず、ふだんどおりフォーカスを移せるようにする。 */
 	private indentKey(kind: 'indent' | 'outdent'): boolean {
-		if (!this.movable) return false;
+		if (this.selectedBranch() === null) return false;
 		void this.moveSelected(kind);
 		return true;
 	}

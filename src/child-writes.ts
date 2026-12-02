@@ -1,5 +1,6 @@
 import type { App } from 'obsidian';
 import { appendOrder, type ChildPlace, numericOrder } from './core/child-order';
+import { cachedPlaceKey, isSettled, NOT_READ, recordWrite, type RecentWrite } from './core/recent-writes';
 import type { ParentLinkForest } from './core/parent-links';
 import type { NoteIndex } from './core/vault-links';
 import { readForest, readParentLink, vaultNoteIndex } from './tree-location';
@@ -18,12 +19,14 @@ export class RecentChildWrites {
 		return cachedPlace(app, path, index);
 	}
 
-	record(path: string, place: ChildPlace, before: string): void {
+	/** 返す関数は、書けなかったときに覚える前へ戻す。 */
+	record(path: string, place: ChildPlace, before: string): () => void {
 		const previous = this.writes.get(path);
-		const stale = previous ? new Set([...previous.stale, placeKey(previous.place)]) : new Set([before]);
-		// 前に書いた居場所へ戻したとき（A→B→A）は、cache がまだ A を見せていても B を読む前かもしれない。
-		const returned = stale.delete(placeKey(place));
-		this.writes.set(path, { place, stale, returned });
+		this.writes.set(path, recordWrite(previous, place, before));
+		return () => {
+			if (previous) this.writes.set(path, previous);
+			else this.writes.delete(path);
+		};
 	}
 
 	/** Vault の木に、このセッションで書いたばかりの居場所を重ねたもの。 */
@@ -56,35 +59,13 @@ export class RecentChildWrites {
 	}
 }
 
-/** cache がそのノートを見せていない（まだ作っていない・読み直している）。 */
-const ABSENT = 'absent';
-
-interface RecentWrite {
-	place: ChildPlace;
-	/** cache がまだ見せうる古い居場所（書く前と、途中で書いた値）。 */
-	stale: Set<string>;
-	/** 前に書いた居場所へ戻した。cache が同じ値を見せても、changed が来るまでは追いついたと見なさない。 */
-	returned: boolean;
-}
-
-/** cache が書いた居場所に追いついたか、ほかの誰かが別の値を書いた。onChanged はそのノートの changed で呼んだとき。 */
-function isSettled(write: RecentWrite, cached: string, onChanged: boolean): boolean {
-	// 書いた直後は、cache がそのノートを読み直している間だけ空になる（実機で確かめた）。追いついたとも、ほかの誰かが書いたとも見なさない。
-	// ノートが消されたときは forgetSettled がファイルの有無で忘れる。
-	if (cached === ABSENT) return false;
-	if (cached === placeKey(write.place)) return onChanged || !write.returned;
-	return !write.stale.has(cached);
-}
-
-function placeKey(place: ChildPlace): string {
-	return JSON.stringify([place.parentPath, place.order]);
-}
-
-/** cache が見せている、そのノートの解いた親と `order`。ノートが無いか、cache がまだ読んでいなければ 'absent'。 */
+/** cache が見せている、そのノートの解いた親と `order`。ノートが無ければ空、cache がまだ読んでいなければ NOT_READ。 */
 function cachedPlace(app: App, path: string, index: NoteIndex): string {
 	const file = app.vault.getFileByPath(path);
-	const cache = file && app.metadataCache.getFileCache(file);
-	if (!file || !cache?.frontmatter) return ABSENT;
+	if (!file) return cachedPlaceKey(null, null);
+	// getFileCache は、書いた後に読み直すまで null を返す。frontmatter を消したノートは、読み直した後に親も order も持たない。
+	const cache = app.metadataCache.getFileCache(file);
+	if (!cache) return NOT_READ;
 	const parent = readParentLink(app, file, cache, index);
-	return JSON.stringify([parent.kind === 'link' ? parent.resolvedPath : null, numericOrder(cache.frontmatter.order)]);
+	return cachedPlaceKey(parent.kind === 'link' ? parent.resolvedPath : null, numericOrder(cache.frontmatter?.order));
 }

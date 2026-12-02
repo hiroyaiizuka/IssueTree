@@ -1,11 +1,10 @@
-import { type App, type FuzzyMatch, FuzzySuggestModal, getFrontMatterInfo, Notice, parseYaml, type TFile } from 'obsidian';
+import { type App, type FuzzyMatch, FuzzySuggestModal, Notice, type TFile } from 'obsidian';
 import { isBranchNote } from './core/issue-tree';
-import { isRecord } from './core/longform-index';
 import { canAttachParent, type ParentChoice, parentChoices } from './core/parent-links';
 import { shortestLink } from './core/vault-links';
 import type { RecentChildWrites } from './child-writes';
 import { t } from './strings';
-import { notePlace, readParentLink, vaultNoteIndex } from './tree-location';
+import { notePlace, readDiskFrontmatter, readParentLink, vaultNoteIndex } from './tree-location';
 
 /** コマンド attach-parent の checkCallback。「親の無い枝」か「親があいまい」の枝を開いているときだけ出す。 */
 export function attachParentCheck(app: App, writes: RecentChildWrites): (checking: boolean) => boolean {
@@ -91,8 +90,7 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	try {
 		// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。processFrontMatter は何も変えなくても
 		// ファイルを書き直すので、書かないノートは先に読んで外す。
-		const onDisk: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
-		if (!isRecord(onDisk) || !isBranchNote(onDisk)) throw new Error('not an issue-tree branch any more');
+		if (!isBranchNote(await readDiskFrontmatter(app, file))) throw new Error('not an issue-tree branch any more');
 		await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 			if (!isBranchNote(frontmatter)) return;
 			frontmatter.parent = link;
