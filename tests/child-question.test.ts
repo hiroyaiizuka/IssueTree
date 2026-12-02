@@ -107,6 +107,10 @@ describe('childQuestionName', () => {
 		expect(performance.now() - started).toBeLessThan(500);
 	});
 
+	it('does not count a cut in the middle of a trailing .md as cutting', () => {
+		expect(childQuestionName(`${'a'.repeat(79)}.md`, free)).toEqual({ name: `問い - ${'a'.repeat(79)}`, numbered: false, truncated: false });
+	});
+
 	it('keeps < with a combining long solidus as the single character it composes to', () => {
 		expect(nameOf('<\u0338 は成り立つか')).toBe('問い - \u226e は成り立つか');
 	});

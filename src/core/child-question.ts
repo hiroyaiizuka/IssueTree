@@ -28,13 +28,16 @@ export interface ChildQuestionName {
  * Vault のどこかに同じ名前（大文字と小文字・NFC と NFD の違いは同じとみなす）があれば true を返す。
  */
 export function childQuestionName(question: string, isTaken: (name: string) => boolean): ChildQuestionName {
-	// 置き換え → NFC → 続く空白を 1 つに → 切る → 前後を落とす、の順。置き換えの前にも NFC にそろえる
-	// （`<` と結合文字の U+0338 が ≮ にまとまる前に `<` だけを空白にして、結合文字を 1 つ残さないため）。
-	const replaced = withoutControlCharacters(question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' '));
-	const text = replaced.normalize('NFC').replace(/ {2,}/g, ' ');
+	// NFC → 置き換え → 続く空白を 1 つに → 先頭を落とす → 切る → 末尾を落とす、の順。NFC を置き換えより先にするのは、
+	// `<` と結合文字の U+0338 が ≮ にまとまる前に `<` だけを空白にして、結合文字を 1 つ残さないため
+	// （置き換えは空白を入れるだけなので、後で NFC にしても何もまとまらない）。
+	// 先頭の空白と `.` はどのみち落とすので、切る前に落として 80 文字に数えない。
+	const body = withoutControlCharacters(question.normalize('NFC').replace(UNSAFE_CHARACTERS, ' ').replace(PATH_SPACES, ' '))
+		.replace(/ {2,}/g, ' ')
+		.replace(LEADING_TRIM, '');
 	for (let n = 1; ; n++) {
 		const suffix = n === 1 ? '' : ` ${n}`;
-		const { fitted, truncated } = fitQuestion(text, suffix);
+		const { fitted, truncated } = fitQuestion(body, suffix);
 		const name = `${QUESTION_PREFIX}${fitted}${suffix}`;
 		if (!isTaken(name)) return { name, numbered: n > 1, truncated };
 	}
@@ -55,16 +58,14 @@ export function questionLine(question: string): string {
 const LEADING_TRIM = /^[\s.]+/;
 // 末尾の `.md` も落とす（残すと `….md.md` になり、名前からリンクを引くときに拡張子が 1 つ余る）。
 const TRAILING_TRIM = /(?:[\s.]|\.md)+$/i;
-/** 切った後ろの残り全体が、末尾で落とす文字だけでできている（先頭から 1 回なめるので、長い文でも線形）。 */
+/** 名前の後ろの残り全体が、末尾で落とす文字だけでできている（先頭から 1 回なめるので、長い文でも線形）。 */
 const ONLY_TRIMMED = /^(?:[\s.]|\.md)*$/i;
 
 /**
  * 書記素の切れ目で、80 文字（コードポイント。取り込みの根の名前と AI への束の規則と同じ数え方）以内かつ
- * ファイル名全体が 255 バイト以内になるまで切り、前後の空白と `.` を落とす。
+ * ファイル名全体が 255 バイト以内になるまで切り、末尾の空白と `.` と `.md` を落とす。
  */
-function fitQuestion(text: string, suffix: string): { fitted: string; truncated: boolean } {
-	// 先頭の空白と `.` はどのみち落とすので、先に落として 80 文字に数えない。
-	const body = text.replace(LEADING_TRIM, '');
+function fitQuestion(body: string, suffix: string): { fitted: string; truncated: boolean } {
 	let bytesLeft = MAX_FILE_NAME_BYTES - byteLength(`${QUESTION_PREFIX}${suffix}${EXTENSION}`);
 	let charsLeft = MAX_QUESTION_LENGTH;
 	let fitted = '';
@@ -77,9 +78,9 @@ function fitQuestion(text: string, suffix: string): { fitted: string; truncated:
 		charsLeft -= chars;
 	}
 	const trimmed = fitted.replace(TRAILING_TRIM, '');
-	// 切った後ろに残るのが、どのみち落とす空白・`.`・`.md` だけなら、切ったとは言わない。
-	const rest = body.slice(fitted.length);
-	return { fitted: trimmed || EMPTY_QUESTION, truncated: !ONLY_TRIMMED.test(rest) };
+	// 名前の後ろに残る全体が、どのみち落とす空白・`.`・`.md` だけなら、切ったとは言わない
+	// （切り目が `.md` の途中に当たっても、切らなかったときと同じ名前になる）。
+	return { fitted: trimmed || EMPTY_QUESTION, truncated: !ONLY_TRIMMED.test(body.slice(trimmed.length)) };
 }
 
 /** 貼り付けたタブなどの制御文字も、ファイル名に使えない OS があるので空白にする。 */
