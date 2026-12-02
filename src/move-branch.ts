@@ -1,5 +1,5 @@
 import { type App, Notice } from 'obsidian';
-import { type MoveKind, planMove, type PlacementWrite } from './core/branch-moves';
+import { type DropTarget, type MovePlan, type MoveKind, planDrop, planMove, type PlacementWrite } from './core/branch-moves';
 import { type ChildPlace, numericOrder } from './core/child-order';
 import { cachedPlaceKey } from './core/recent-writes';
 import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
@@ -40,7 +40,7 @@ export function moveBranchCheck(app: App, mover: BranchMover, kind: MoveKind): (
 }
 
 /**
- * キーボードで枝を動かし、パネルの取り消し・やり直しを受ける。書くのは動かした枝と、振り直しが要るときの兄弟の
+ * キーボードとドラッグで枝を動かし、パネルの取り消し・やり直しを受ける。書くのは動かした枝と、振り直しが要るときの兄弟の
  * `parent`・`order` だけ（processFrontMatter。ほかのキーと本文には触らない）。続けて押しても、前の書き込みが
  * 終わってから、書いたばかりの値を重ねた木で次を決める（RecentChildWrites）ので、`order` が重ならない。
  */
@@ -63,16 +63,30 @@ export class BranchMover {
 
 	/** コマンドの一覧を開くと 4 つのコマンドが続けて聞くので、同じ一続きの処理の中では組んだ木を使い回す。 */
 	canMove(path: string, kind: MoveKind): boolean {
+		return planMove(this.checkingForest(), path, kind) !== null;
+	}
+
+	/** ドラッグ中、パネルが組み直しを待っている間に、落とせる所かを聞く。 */
+	canDrop(path: string, target: DropTarget): boolean {
+		return planDrop(this.checkingForest(), path, target) !== null;
+	}
+
+	private checkingForest(): ParentLinkForest {
 		if (!this.checking) {
 			this.checking = this.readForest().forest;
 			window.setTimeout(() => (this.checking = null));
 		}
-		return planMove(this.checking, path, kind) !== null;
+		return this.checking;
 	}
 
 	/** 1 枚でも書いたら true。動かせない位置（先頭で Alt+↑ など）なら何も書かずに false。 */
 	move(path: string, kind: MoveKind): Promise<boolean> {
-		return this.enqueue(() => this.runMove(path, kind));
+		return this.enqueue(() => this.runPlan((forest) => planMove(forest, path, kind)));
+	}
+
+	/** ドラッグで落とした枝を、キーボードと同じ規則で書く。落とせない所（自分の子孫の中・今と同じ位置）なら何も書かずに false。 */
+	drop(path: string, target: DropTarget): Promise<boolean> {
+		return this.enqueue(() => this.runPlan((forest) => planDrop(forest, path, target)));
 	}
 
 	/**
@@ -89,9 +103,9 @@ export class BranchMover {
 		return run;
 	}
 
-	private async runMove(path: string, kind: MoveKind): Promise<boolean> {
-		const { forest } = this.readForest();
-		const plan = planMove(forest, path, kind);
+	/** 前の書き込みを終えてから、書いたばかりの値を重ねた木で計画し直して書く。 */
+	private async runPlan(planFor: (forest: ParentLinkForest) => MovePlan | null): Promise<boolean> {
+		const plan = planFor(this.readForest().forest);
 		if (!plan) return false;
 		// 振り直しを途中で止めて木が崩れないよう、書く前にみな今も木の枝で、`order` が計画のときのままかを確かめる
 		// （cache が外の書き換えに追いついていなければ、計画が古い）。

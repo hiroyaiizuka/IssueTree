@@ -7,6 +7,7 @@ import {
 	moment,
 	Notice,
 	type PaneType,
+	Platform,
 	Scope,
 	setIcon,
 	type TAbstractFile,
@@ -14,7 +15,8 @@ import {
 	type ViewStateResult,
 	type WorkspaceLeaf,
 } from 'obsidian';
-import { type MoveKind, planMove } from './core/branch-moves';
+import { type DropTarget, type MoveKind, planDrop, planMove } from './core/branch-moves';
+import { outlineRows } from './core/drop-target';
 import { type HitKeys, readHitKeys, type Verdict } from './core/hit-keys';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import { isRecord, type LongformIndex } from './core/longform-index';
@@ -22,6 +24,7 @@ import { ancestorsOf, nextRow, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
+import { BranchDrag } from './tree-drag';
 import { longformIndexFor, readLongformIndexes, treeSignature } from './tree-location';
 
 export const TREE_VIEW_TYPE = 'issue-tree-view';
@@ -80,6 +83,19 @@ export class TreeView extends ItemView {
 	private movable = false;
 	/** 次に描いたときに見えるよう祖先を広げ、選ぶ枝。 */
 	private revealing: string | null = null;
+	/** 描いている木の根のパス（親の無い枝を描いているときは null）。 */
+	private rootPath: string | null = null;
+	private readonly drag = new BranchDrag({
+		scroller: this.contentEl,
+		rows: this.rows,
+		outline: () => (this.movable && this.rootPath !== null
+			? { rows: outlineRows(this.shown, this.collapsed, this.rootPath), rootPath: this.rootPath }
+			: null),
+		canDrop: (path, target) => (this.forest ? planDrop(this.forest, path, target) !== null : this.mover.canDrop(path, target)),
+		isCollapsed: (path) => this.collapsed.has(path) && this.rows.get(path)?.hasClass('mod-collapsible') === true,
+		expand: (path) => this.setCollapsed(path, false),
+		drop: (path, target) => void this.dropBranch(path, target),
+	});
 
 	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions, private readonly mover: BranchMover) {
 		super(leaf);
@@ -158,6 +174,11 @@ export class TreeView extends ItemView {
 		this.contentEl.addClass('issue-tree-view');
 		this.register(this.mover.onWritesExpire(() => this.rebuild()));
 		this.registerDomEvent(this.contentEl, 'click', (event) => this.onClick(event, Keymap.isModEvent(event)));
+		this.registerDomEvent(this.contentEl, 'pointerdown', (event) => {
+			const grip = event.target instanceof Element ? event.target.closest<HTMLElement>('.issue-tree-grip') : null;
+			const path = grip?.closest<HTMLElement>('[data-path]')?.dataset.path;
+			if (grip && path !== undefined) this.drag.begin(event, grip, path);
+		});
 		this.registerDomEvent(this.contentEl, 'auxclick', (event) => {
 			if (event.button === 1) this.onClick(event, 'tab');
 		});
@@ -206,6 +227,7 @@ export class TreeView extends ItemView {
 
 	async onClose(): Promise<void> {
 		this.refreshSoon.cancel();
+		this.drag.cancel();
 	}
 
 	/** 添付のファイルは木のリンクの解け方を変えないので、組み直さない。フォルダは中のノートごと動くので組み直す。 */
@@ -257,11 +279,14 @@ export class TreeView extends ItemView {
 
 	private render(state: PanelState): void {
 		const root = this.contentEl;
+		// 木が組み直されて行が変わったら、ドラッグは何も書かずにやめる。
+		this.drag.cancel();
 		root.empty();
 		this.hitRows.clear();
 		this.rows.clear();
 		this.shown = [];
 		this.movable = state.kind === 'tree';
+		this.rootPath = state.kind === 'tree' ? state.tree.rootPath : null;
 		switch (state.kind) {
 			case 'no-file':
 				root.createDiv({ cls: 'issue-tree-message', text: t.noFile });
@@ -323,6 +348,10 @@ export class TreeView extends ItemView {
 				self.toggleClass('is-active', node.path === active?.path);
 				self.toggleClass('issue-tree-selected', node.path === this.selected);
 				this.rows.set(node.path, item);
+				// 動かせる木の枝だけ、行の左に取っ手を置く。タッチ（モバイル）では出さない。
+				if (addable && !Platform.isMobile) {
+					setIcon(self.createSpan({ cls: 'issue-tree-grip', attr: { 'aria-label': t.dragToMove } }), 'grip-vertical');
+				}
 				const toggle = self.createSpan({ cls: 'issue-tree-collapse' });
 				if (node.children.length > 0) {
 					toggle.addClass('clickable-icon');
@@ -438,6 +467,13 @@ export class TreeView extends ItemView {
 		this.showMoved(this.selected === path ? path : null);
 	}
 
+	/** ドラッグで落とした枝。キーボードで動かしたときと同じく、動かした枝を選んだまま見せる。 */
+	private async dropBranch(path: string, target: DropTarget): Promise<void> {
+		// 取っ手を押してもフォーカスは移らない（pointerdown を止める）ので、続けてキー（取り消しなど）が効くようパネルを前にする。
+		this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+		if (await this.mover.drop(path, target)) this.showMoved(path);
+	}
+
 	/** 取り消すのは、今出している木の中の移動だけ（見えない木のノートを書き換えない）。 */
 	private async undo(direction: 'undo' | 'redo'): Promise<void> {
 		const path = await this.mover.undo(direction, (moved) => this.rows.has(moved));
@@ -468,6 +504,8 @@ export class TreeView extends ItemView {
 		const target = event.target instanceof Element ? event.target : null;
 		// 中クリックや Mod クリックは、ボタンを動かさない。枝の上ならノートを開く（行と同じ）。
 		const plain = paneType === false;
+		// 取っ手はドラッグだけに使う（押しても開かない）。
+		if (target?.closest('.issue-tree-grip')) return;
 		const toggle = target?.closest<HTMLElement>('[data-collapse]');
 		if (toggle) {
 			const path = toggle.dataset.collapse ?? null;
