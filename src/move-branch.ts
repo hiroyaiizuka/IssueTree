@@ -69,6 +69,11 @@ export class BranchMover {
 		return this.enqueue(() => this.runMove(path, kind));
 	}
 
+	/** 次に取り消す（やり直す）移動で動いた枝のパス。 */
+	nextMoved(direction: 'undo' | 'redo'): string | null {
+		return (direction === 'undo' ? this.history.nextUndo() : this.history.nextRedo())?.moved ?? null;
+	}
+
 	/** 取り消した（やり直した）移動で動いた枝のパス。取り消せなければ null。 */
 	undo(direction: 'undo' | 'redo'): Promise<string | null> {
 		return this.enqueue(() => this.runUndo(direction));

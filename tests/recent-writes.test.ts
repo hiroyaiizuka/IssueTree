@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cachedPlaceKey, isSettled, NOT_READ, NOT_READ_GRACE, recordWrite } from '../src/core/recent-writes';
+import { cachedPlaceKey, isSettled, NOT_READ, SETTLE_AFTER, recordWrite } from '../src/core/recent-writes';
 
 const at = (order: number | null) => ({ parentPath: 'A.md', order });
 const key = (order: number | null) => cachedPlaceKey('A.md', order);
@@ -18,10 +18,12 @@ describe('recent writes', () => {
 		expect(isSettled(recordWrite(undefined, at(10), NOT_READ, 0), key(10), false, SOON)).toBe(true);
 	});
 
-	it('forgets a note whose frontmatter stays unread for longer than the grace period, as when the user deletes it', () => {
+	it('trusts the cache once the write is old enough, as when the user deletes the frontmatter or puts the old value back', () => {
 		const write = recordWrite(undefined, at(25), key(10), 0);
-		expect(isSettled(write, NOT_READ, true, NOT_READ_GRACE)).toBe(false);
-		expect(isSettled(write, NOT_READ, false, NOT_READ_GRACE + 1)).toBe(true);
+		expect(isSettled(write, NOT_READ, true, SETTLE_AFTER)).toBe(false);
+		expect(isSettled(write, NOT_READ, false, SETTLE_AFTER + 1)).toBe(true);
+		expect(isSettled(write, key(10), false, SETTLE_AFTER)).toBe(false);
+		expect(isSettled(write, key(10), false, SETTLE_AFTER + 1)).toBe(true);
 	});
 
 	it('is forgotten when the cache shows a place nobody wrote in this session', () => {
@@ -47,6 +49,6 @@ describe('recent writes', () => {
 		expect(isSettled(back, key(15), false, SOON)).toBe(false);
 		expect(isSettled(back, key(30), true, SOON)).toBe(true);
 		// changed が来なくても、しばらく経てば cache は追いついている。
-		expect(isSettled(back, key(30), false, NOT_READ_GRACE + 1)).toBe(true);
+		expect(isSettled(back, key(30), false, SETTLE_AFTER + 1)).toBe(true);
 	});
 });

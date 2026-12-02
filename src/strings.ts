@@ -94,6 +94,7 @@ const en = {
 	redidMove: (name: string) => `Redid the move of "${name}".`,
 	undoChanged: (name: string) => `"${name}" changed after the move, so nothing was written. The moves remembered for undo are cleared.`,
 	undoFailed: (name: string) => `Could not write "${name}" back, so the undo stopped. The moves remembered for undo are cleared.`,
+	undoInOtherTree: (name: string) => `The move to undo or redo is of "${name}", which is not in this tree. Open its tree first.`,
 	collapse: 'Collapse',
 	expand: 'Expand',
 };
@@ -192,6 +193,7 @@ const ja: typeof en = {
 	redidMove: (name: string) => `「${name}」の移動をやり直しました。`,
 	undoChanged: (name: string) => `「${name}」が移動の後に書き換わったので、何も書きませんでした。取り消しのために覚えていた移動は消しました。`,
 	undoFailed: (name: string) => `「${name}」を書き戻せなかったので、取り消しを止めました。取り消しのために覚えていた移動は消しました。`,
+	undoInOtherTree: (name: string) => `取り消す（やり直す）移動は「${name}」のもので、この木にはありません。その木を開いてから押してください。`,
 	collapse: '折りたたむ',
 	expand: '広げる',
 };

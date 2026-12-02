@@ -20,6 +20,7 @@ import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import { isRecord, type LongformIndex } from './core/longform-index';
 import { ancestorsOf, nextRow, visibleRows } from './core/outline';
 import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
+import { noteName } from './core/vault-links';
 import { t } from './strings';
 import type { BranchMover } from './move-branch';
 import { longformIndexFor, readLongformIndexes, treeSignature } from './tree-location';
@@ -125,7 +126,9 @@ export class TreeView extends ItemView {
 	}
 
 	getState(): Record<string, unknown> {
-		return { ...super.getState(), collapsed: [...this.collapsed] };
+		// 消えたノートの折りたたみは保存しない。
+		const collapsed = [...this.collapsed].filter((path) => this.app.vault.getFileByPath(path) !== null);
+		return { ...super.getState(), collapsed };
 	}
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
@@ -431,17 +434,24 @@ export class TreeView extends ItemView {
 	async moveSelected(kind: MoveKind): Promise<void> {
 		const path = this.selectedBranch();
 		if (path === null || !(await this.mover.move(path, kind))) return;
-		this.showMoved(path);
+		// 書いている間にキーで別の枝を選んでいたら、その選択を残す。
+		this.showMoved(this.selected === path ? path : null);
 	}
 
+	/** 取り消すのは、今出している木の中の移動だけ（見えない木のノートを書き換えない）。 */
 	private async undo(direction: 'undo' | 'redo'): Promise<void> {
+		const next = this.mover.nextMoved(direction);
+		if (next !== null && !this.rows.has(next)) {
+			new Notice(t.undoInOtherTree(noteName(next)));
+			return;
+		}
 		const path = await this.mover.undo(direction);
 		if (path !== null) this.showMoved(path);
 	}
 
 	/** 書いたばかりの値を重ねた木で、待たずに描き直す（cache が追いつくのを待たない）。 */
-	private showMoved(path: string): void {
-		this.revealing = path;
+	private showMoved(path: string | null): void {
+		this.revealing = path ?? this.selected;
 		this.refreshSoon.cancel();
 		this.forest = null;
 		this.refresh();

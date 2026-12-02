@@ -9,8 +9,11 @@ import type { ChildPlace } from './child-order';
  */
 export const NOT_READ = 'not-read';
 
-/** frontmatter を見せない状態がこれより長く続いたら、利用者が frontmatter を消したとみなして忘れる（ミリ秒）。 */
-export const NOT_READ_GRACE = 5_000;
+/**
+ * 書いてからこれだけ経ったら、cache が何を見せていても cache を信じる（ミリ秒）。cache の遅れは実機ではずっと短く、
+ * この後も覚えていると、利用者が frontmatter を消した・前の値に戻したのを隠してしまう。
+ */
+export const SETTLE_AFTER = 5_000;
 
 /** cache の居場所の鍵。parentPath は解いた親（親が無い・解けなければ null）。 */
 export function cachedPlaceKey(parentPath: string | null, order: number | null): string {
@@ -35,12 +38,14 @@ export function recordWrite(previous: RecentWrite | undefined, place: ChildPlace
 }
 
 /**
- * もう覚えておかなくてよいか：cache が書いた居場所に追いついたか、古い居場所のどれでもない値を見せた（ほかの誰かが書いた）。
- * cache が frontmatter を見せていない間は、NOT_READ_GRACE まで待つ。onChanged はそのノートの metadata cache の changed で見たとき（A→B→A のときはそれまで待つ）。
+ * もう覚えておかなくてよいか：cache が書いた居場所に追いついたか、古い居場所のどれでもない値を見せた（ほかの誰かが書いた）か、
+ * 書いてから SETTLE_AFTER が経った。cache が frontmatter を見せていない間は待つ。onChanged はそのノートの
+ * metadata cache の changed で見たとき（A→B→A のときはそれまで待つ）。
  */
 export function isSettled(write: RecentWrite, cached: string, onChanged: boolean, now: number): boolean {
-	if (cached === NOT_READ) return now - write.at > NOT_READ_GRACE;
-	if (cached === placeKeyOf(write.place)) return onChanged || !write.returned || now - write.at > NOT_READ_GRACE;
+	if (now - write.at > SETTLE_AFTER) return true;
+	if (cached === NOT_READ) return false;
+	if (cached === placeKeyOf(write.place)) return onChanged || !write.returned;
 	return !write.stale.has(cached);
 }
 
