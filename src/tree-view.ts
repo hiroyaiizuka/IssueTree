@@ -91,7 +91,7 @@ export class TreeView extends ItemView {
 	private filter: TreeFilter = NO_FILTER;
 	/** 描いている木の枝のパス（絞り込みで隠れた枝も含む）。取り消しはこの中の手だけ。 */
 	private treePaths = new Set<string>();
-	/** 描いたときに★だった木の枝。「選んだ枝だけ」で、★が変わったノートのときだけ描き直す。 */
+	/** ★だと知っている木の枝（描いたときに数え、'changed' で付け外しを追う）。★が変わったノートのときだけ数え直し、絞り込み直す。 */
 	private drawnFocus = new Set<string>();
 	/** 見出しの★の数と、数える範囲（木の全体か部分木。★で絞る前）。★が外から変わったら数え直す。 */
 	private focusCount: { el: HTMLElement; scope: IssueTreeNode[] } | null = null;
@@ -259,12 +259,17 @@ export class TreeView extends ItemView {
 			this.refresh();
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
-			if (treeSignature(cache) !== (this.signatures.get(file.path) ?? null)) this.rebuild();
-			// 「選んだ枝だけ」では★が変わると残す枝が変わる。本文を打つだけなら描き直さない。
-			else if (this.filter.focusedOnly && this.treePaths.has(file.path) && this.isFocused(file.path) !== this.drawnFocus.has(file.path)) this.refresh();
+			const rebuilding = treeSignature(cache) !== (this.signatures.get(file.path) ?? null);
+			if (rebuilding) this.rebuild();
 			// 当たりのキーだけが変わったときは、木を組み直さずにその 1 枚の行だけ描き直す。
 			this.hitRows.get(file.path)?.(today());
-			if (this.treePaths.has(file.path)) this.showFocusCount();
+			// ★が変わったときだけ数え直し、「選んだ枝だけ」なら残す枝を決め直す。本文を打つだけなら何もしない。
+			const focused = this.isFocused(file.path);
+			if (!this.treePaths.has(file.path) || focused === this.drawnFocus.has(file.path)) return;
+			if (focused) this.drawnFocus.add(file.path);
+			else this.drawnFocus.delete(file.path);
+			this.showFocusCount();
+			if (this.filter.focusedOnly && !rebuilding) this.refresh();
 		}));
 		// 名前が増える・減ると、ほかのノートの parent の解け方とあいまいさが変わるので、種類によらず組み直す。
 		this.registerEvent(vault.on('rename', (file, oldPath) => {
@@ -367,7 +372,6 @@ export class TreeView extends ItemView {
 		this.focusCount = null;
 		this.movable = state.kind === 'tree';
 		this.rootPath = state.kind === 'tree' ? state.view.rootPath : null;
-		root.toggleClass('is-filtered', state.kind === 'tree' && (this.filter.focusedOnly || state.view.trail.length > 0));
 		switch (state.kind) {
 			case 'no-file':
 				root.createDiv({ cls: 'issue-tree-message', text: t.noFile });
@@ -632,15 +636,18 @@ export class TreeView extends ItemView {
 		if (await this.mover.drop(path, target)) this.showMoved(path);
 	}
 
-	/** 取り消すのは、今出している木の中の移動だけ（見えない木のノートを書き換えない）。 */
+	/**
+	 * 取り消すのは、今出している木の中の手だけ（見えない木のノートを書き換えない）。移動は動いた枝を選んで見せる。
+	 * ★は木の形を変えないので組み直さず、選んでいる枝もそのまま（行と絞り込みは cache の 'changed' で変わる）。
+	 */
 	private async undo(direction: 'undo' | 'redo'): Promise<void> {
 		this.drag.cancel();
-		const path = await this.mover.undo(direction, (moved) => this.treePaths.has(moved));
-		if (path === null) return;
-		// 絞り込みで隠れた枝の手を取り消したときは、選んでいる枝をそのままにする。
+		const record = await this.mover.undo(direction, (path) => this.treePaths.has(path));
+		if (record?.kind !== 'move') return;
+		// 絞り込みで隠れた枝の移動を取り消したときは、選んでいる枝をそのままにする。
 		const kept = this.selected;
-		this.showMoved(path);
-		if (!this.rows.has(path) && kept !== null && this.rows.has(kept)) this.select(kept);
+		this.showMoved(record.moved);
+		if (!this.rows.has(record.moved) && kept !== null && this.rows.has(kept)) this.select(kept);
 	}
 
 	/** 書いたばかりの値を重ねた木で、待たずに描き直す（cache が追いつくのを待たない）。 */

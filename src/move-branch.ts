@@ -9,6 +9,7 @@ import {
 	MoveHistory,
 	type MoveRecord,
 	type NoteChange,
+	type PanelRecord,
 	type PlacementKeys,
 	placementKeys,
 	recordSubject,
@@ -122,10 +123,10 @@ export class BranchMover {
 	}
 
 	/**
-	 * 取り消した（やり直した）手の枝（動かした枝か、★を付け外しした枝）のパス。取り消せなければ null。shown は、その枝が今パネルに
+	 * 取り消した（やり直した）手（移動か★の付け外し）。取り消せなければ null。shown は、その枝が今パネルに
 	 * 出ている木にあるか（前の書き込みを終えてから確かめる。見えない木のノートは書き換えない）。
 	 */
-	undo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<string | null> {
+	undo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<PanelRecord | null> {
 		return this.enqueue(() => this.runUndo(direction, shown));
 	}
 
@@ -194,7 +195,7 @@ export class BranchMover {
 		return true;
 	}
 
-	private async runUndo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<string | null> {
+	private async runUndo(direction: 'undo' | 'redo', shown: (path: string) => boolean): Promise<PanelRecord | null> {
 		const record = direction === 'undo' ? this.history.nextUndo() : this.history.nextRedo();
 		if (!record) {
 			new Notice(direction === 'undo' ? t.nothingToUndo : t.nothingToRedo);
@@ -212,7 +213,7 @@ export class BranchMover {
 		const name = noteName(subject);
 		if (record.kind === 'move') new Notice(direction === 'undo' ? t.undidMove(name) : t.redidMove(name));
 		else new Notice(direction === 'undo' ? t.undidFocus(name) : t.redidFocus(name));
-		return subject;
+		return record;
 	}
 
 	/** ★の付け外しを書き戻す。今の `focus` が付け外しの後（やり直しなら前）と違えば、外から書き換わったので書かない。 */
