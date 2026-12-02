@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueTreeNode } from '../src/core/issue-tree';
-import { buildForest, type ParentLink, type TreeNote } from '../src/core/parent-links';
+import { buildForest, canAttachParent, type ParentLink, parentChoices, type TreeNote } from '../src/core/parent-links';
 
 const root = (path: string): TreeNote => ({ path, root: true, order: null, parent: { kind: 'none' } });
 
@@ -135,5 +135,93 @@ describe('buildForest', () => {
 		it('stops on a note that is its own parent', () => {
 			expect(orphanOf([branch('a.md', 'a.md')], 'a.md').reason).toEqual({ kind: 'cycle' });
 		});
+	});
+});
+
+describe('ParentLinkForest.children', () => {
+	const forest = buildForest([
+		root('t/根.md'),
+		branch('t/枝B.md', 't/根.md', 20),
+		branch('t/枝A.md', 't/根.md', 10),
+		branch('t/資料.md', 't/根.md'),
+	]);
+
+	it('lists the notes under a parent in sibling order, with their order', () => {
+		expect(forest.children('t/根.md').map((child) => [child.path, child.order])).toEqual([
+			['t/枝A.md', 10],
+			['t/枝B.md', 20],
+			['t/資料.md', null],
+		]);
+	});
+
+	it('is empty for a note without children and for an unknown path', () => {
+		expect(forest.children('t/枝A.md')).toEqual([]);
+		expect(forest.children('無い.md')).toEqual([]);
+	});
+});
+
+describe('parentChoices', () => {
+	const forest = buildForest([
+		root('t/根.md'),
+		branch('t/枝A.md', 't/根.md', 10),
+		branch('t/問い - 1.md', 't/枝A.md', 10),
+		branch('t/問い - 2.md', 't/問い - 1.md'),
+		branch('t/枝B.md', 't/根.md', 20),
+		root('u/別の根.md'),
+		withParent('t/迷子.md', { kind: 'none' }),
+	]);
+	const trails = (self: string) => parentChoices(forest.trees, self).map((choice) => choice.trail.join(' › '));
+
+	it('offers every root and branch on a tree, in tree order, with the trail from the root', () => {
+		expect(trails('t/迷子.md')).toEqual([
+			'根',
+			'根 › 枝A',
+			'根 › 枝A › 問い - 1',
+			'根 › 枝A › 問い - 1 › 問い - 2',
+			'根 › 枝B',
+			'別の根',
+		]);
+		expect(parentChoices(forest.trees, 't/迷子.md')[2]?.path).toBe('t/問い - 1.md');
+	});
+
+	it('leaves out the note itself and its descendants', () => {
+		expect(trails('t/問い - 1.md')).toEqual(['根', '根 › 枝A', '根 › 枝B', '別の根']);
+		expect(trails('t/枝A.md')).toEqual(['根', '根 › 枝B', '別の根']);
+	});
+});
+
+describe('canAttachParent', () => {
+	const forest = buildForest([
+		root('t/根.md'),
+		branch('t/枝A.md', 't/根.md', 10),
+		branch('t/あいまい.md', 't/枝A.md', null, true),
+		withParent('t/迷子.md', { kind: 'none' }),
+		branch('t/迷子の子.md', 't/迷子.md'),
+		branch('t/取り違え.md', 't/迷子.md', null, true),
+		withParent('t/解けない.md', { kind: 'link', link: '無い', resolvedPath: null, ambiguous: false }),
+	]);
+	const can = (path: string) => canAttachParent(forest.place(path));
+
+	it('offers it on a branch whose own parent is the problem', () => {
+		expect(can('t/迷子.md')).toBe(true);
+		expect(can('t/解けない.md')).toBe(true);
+	});
+
+	it('offers it on a branch on a tree whose parent is ambiguous', () => {
+		expect(can('t/あいまい.md')).toBe(true);
+	});
+
+	it('leaves out a note whose own parent is fine and only an ancestor has none', () => {
+		expect(can('t/迷子の子.md')).toBe(false);
+	});
+
+	it('offers it when the note has an ambiguous parent under a missing ancestor, since the link may have gone to the wrong note', () => {
+		expect(can('t/取り違え.md')).toBe(true);
+	});
+
+	it('leaves out roots, branches with a clear parent, and notes outside every tree', () => {
+		expect(can('t/根.md')).toBe(false);
+		expect(can('t/枝A.md')).toBe(false);
+		expect(can('無い.md')).toBe(false);
 	});
 });

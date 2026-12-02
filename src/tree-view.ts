@@ -1,7 +1,7 @@
-import { type App, debounce, ItemView, Keymap, Notice, type PaneType, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
+import { type App, debounce, ItemView, Keymap, Notice, type PaneType, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from 'obsidian';
 import type { IssueTree, IssueTreeNode } from './core/issue-tree';
 import type { LongformIndex } from './core/longform-index';
-import type { OrphanReason, ParentLinkForest } from './core/parent-links';
+import { canAttachParent, type OrphanReason, type ParentLinkForest } from './core/parent-links';
 import { t } from './strings';
 import { longformIndexFor, readForest, readLongformIndexes, treeSignature } from './tree-location';
 
@@ -16,6 +16,16 @@ type PanelState
 		| { kind: 'tree'; tree: IssueTree; trail: IssueTreeNode[] }
 		/** 親の無い枝。importable は Longform の索引の scenes に載っているとき。 */
 		| { kind: 'orphan'; reason: OrphanReason; node: IssueTreeNode; importable: boolean };
+
+/** パネルから打つ操作。どれも、そのノートについてコマンドを打つのと同じ。 */
+export interface TreeActions {
+	/** 「Longform の木を取り込む」。 */
+	importFor(file: TFile): void;
+	/** 「問いを子として足す」。 */
+	addChildTo(file: TFile): void;
+	/** 「親を付ける」。 */
+	attachParentOf(file: TFile): void;
+}
 
 /** 木のパネルを右のサイドバーに開く（既にあればそれを前に出す）。 */
 export async function revealTreeView(app: App): Promise<void> {
@@ -33,8 +43,7 @@ export class TreeView extends ItemView {
 	private readonly refreshSoon = debounce(() => this.refresh(), 100, true);
 	private renderedKey = '';
 
-	/** onImport は「Longform の木を取り込む」を、そのノートについて打つ。 */
-	constructor(leaf: WorkspaceLeaf, private readonly onImport: (file: TFile) => void) {
+	constructor(leaf: WorkspaceLeaf, private readonly actions: TreeActions) {
 		super(leaf);
 	}
 
@@ -151,20 +160,25 @@ export class TreeView extends ItemView {
 
 	private renderTree(tree: IssueTree, trail: IssueTreeNode[]): void {
 		const crumbs = this.contentEl.createDiv({ cls: 'issue-tree-breadcrumb' });
-		linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
+		let last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: tree.title }), tree.title, tree.rootPath);
+		// 根の直下に足す入口。根は枝の行に出ないので、根の名前のすぐ後ろに置く（枝がまだ無い木でも押せる）。
+		addChildButton(crumbs, tree.title, tree.rootPath);
 		for (const node of trail) {
 			crumbs.createSpan({ cls: 'issue-tree-crumb-separator', text: '›' });
-			linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
+			last = linkTo(crumbs.createSpan({ cls: 'issue-tree-crumb', text: node.name }), node.name, node.path);
 		}
-		this.renderBranches(tree.roots, trail[trail.length - 1]);
+		last.addClass('is-current');
+		this.renderBranches(tree.roots, trail[trail.length - 1], true);
 	}
 
 	private renderOrphan(reason: OrphanReason, node: IssueTreeNode, importable: boolean): void {
 		const box = this.contentEl.createDiv({ cls: 'issue-tree-orphan' });
 		box.createDiv({ cls: 'issue-tree-orphan-title', text: t.orphanTitle });
 		box.createDiv({ cls: 'issue-tree-orphan-reason', text: orphanReasonText(reason) });
+		if (canAttachParent({ kind: 'orphan', reason, node })) box.createEl('button', { cls: 'issue-tree-attach-button', text: t.attachParent });
 		if (importable) this.renderImportHint(box);
-		this.renderBranches([node], node);
+		// 親の無い枝は木に入っていないので、子を足す「＋」を出さない。
+		this.renderBranches([node], node, false);
 	}
 
 	private renderImportHint(parent: HTMLElement): void {
@@ -173,7 +187,7 @@ export class TreeView extends ItemView {
 		hint.createEl('button', { cls: 'issue-tree-import-button', text: t.importLongformTree });
 	}
 
-	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined): void {
+	private renderBranches(nodes: IssueTreeNode[], active: IssueTreeNode | undefined, addable: boolean): void {
 		const list = this.contentEl.createDiv({ cls: 'issue-tree-branches' });
 		const renderNodes = (parent: HTMLElement, level: IssueTreeNode[], prefix: string) => {
 			level.forEach((node, i) => {
@@ -188,8 +202,15 @@ export class TreeView extends ItemView {
 				self.createSpan({ cls: 'issue-tree-number', text: number });
 				self.createSpan({ cls: 'tree-item-inner issue-tree-name', text: node.name });
 				if (node.ambiguousParent) {
-					self.createSpan({ cls: 'issue-tree-ambiguous', text: t.ambiguousParent, attr: { title: t.ambiguousParentHint } });
+					// 押すと「親を付ける」（今解けている親が選ばれた状態で開く）。親があいまいな枝は、木に載っていても
+					// 親の無い枝の下にあっても、親を付けられる（canAttachParent）。
+					self.createSpan({
+						cls: 'issue-tree-ambiguous issue-tree-attach-mark',
+						text: t.ambiguousParent,
+						attr: { title: `${t.ambiguousParentHint} ${t.ambiguousParentAction}` },
+					});
 				}
+				if (addable) addChildButton(self, node.name, node.path);
 				if (node.children.length > 0) {
 					renderNodes(item.createDiv({ cls: 'tree-item-children' }), node.children, `${number}.`);
 				}
@@ -200,9 +221,15 @@ export class TreeView extends ItemView {
 	}
 
 	private onClick(event: MouseEvent, paneType: PaneType | boolean): void {
-		const target = event.target instanceof HTMLElement ? event.target : null;
+		const target = event.target instanceof Element ? event.target : null;
+		// 中クリックや Mod クリックは、ボタンを動かさない。枝の上ならノートを開く（行と同じ）。
+		const plain = paneType === false;
 		if (target?.closest('.issue-tree-import-button')) {
-			if (this.file) this.onImport(this.file);
+			if (plain && this.file) this.actions.importFor(this.file);
+			return;
+		}
+		if (target?.closest('.issue-tree-attach-button')) {
+			if (plain && this.file) this.actions.attachParentOf(this.file);
 			return;
 		}
 		const { path, name } = target?.closest<HTMLElement>('[data-path]')?.dataset ?? {};
@@ -212,8 +239,15 @@ export class TreeView extends ItemView {
 			new Notice(t.missingNote(name));
 			return;
 		}
-		void this.app.workspace.getLeaf(paneType).openFile(file);
+		if (plain && target?.closest('.issue-tree-add-child')) this.actions.addChildTo(file);
+		else if (plain && target?.closest('.issue-tree-attach-mark')) this.actions.attachParentOf(file);
+		else void this.app.workspace.getLeaf(paneType).openFile(file);
 	}
+}
+
+function addChildButton(parent: HTMLElement, name: string, path: string): void {
+	const button = parent.createSpan({ cls: 'clickable-icon issue-tree-add-child', attr: { 'aria-label': t.addChildTo(name) } });
+	setIcon(linkTo(button, name, path), 'plus');
 }
 
 function linkTo(el: HTMLElement, name: string, path: string): HTMLElement {
