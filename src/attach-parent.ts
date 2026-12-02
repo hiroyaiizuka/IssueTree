@@ -1,5 +1,5 @@
 import { type App, type FuzzyMatch, FuzzySuggestModal, getFrontMatterInfo, Notice, parseYaml, type TFile } from 'obsidian';
-import { isIssueTreeNote } from './core/issue-tree';
+import { isBranchNote } from './core/issue-tree';
 import { isRecord } from './core/longform-index';
 import { canAttachParent, type ParentChoice, parentChoices } from './core/parent-links';
 import { shortestLink } from './core/vault-links';
@@ -92,9 +92,9 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 		// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。processFrontMatter は何も変えなくても
 		// ファイルを書き直すので、書かないノートは先に読んで外す。
 		const onDisk: unknown = parseYaml(getFrontMatterInfo(await app.vault.read(file)).frontmatter);
-		if (!isRecord(onDisk) || !canAttach(onDisk)) throw new Error('not an issue-tree branch any more');
+		if (!isRecord(onDisk) || !isBranchNote(onDisk)) throw new Error('not an issue-tree branch any more');
 		await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-			if (!canAttach(frontmatter)) return;
+			if (!isBranchNote(frontmatter)) return;
 			frontmatter.parent = link;
 			if (!sameParent) {
 				if (appended === null) delete frontmatter.order;
@@ -113,8 +113,4 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない（cache が書く前と同じまま、忘れる時が来ない）。
 	if (!sameParent) writes.record(file.path, { parentPath, order: appended }, before);
 	new Notice(t.attached(file.basename, parent.basename));
-}
-
-function canAttach(frontmatter: Record<string, unknown>): boolean {
-	return isIssueTreeNote(frontmatter) && frontmatter.root !== true;
 }

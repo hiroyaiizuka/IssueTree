@@ -3,9 +3,17 @@ import { PLUGIN_ID } from "../obsidian/paths"
 
 // The command IDs the plugin registers. Once released they are stable API:
 // add to this list, never rename. Keep it in sync with src/.
-const COMMAND_IDS = ["open-tree", "hand-branch-to-ai", "import-longform-tree", "add-child-question", "attach-parent"].map(
-  (id) => `${PLUGIN_ID}:${id}`,
-)
+const COMMAND_IDS = [
+  "open-tree",
+  "hand-branch-to-ai",
+  "import-longform-tree",
+  "add-child-question",
+  "attach-parent",
+  "move-branch-up",
+  "move-branch-down",
+  "indent-branch",
+  "outdent-branch",
+].map((id) => `${PLUGIN_ID}:${id}`)
 
 test("loads the plugin outside restricted mode", async ({ obsidian }) => {
   const state = await obsidian.page.evaluate((id) => ({

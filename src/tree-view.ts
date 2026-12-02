@@ -101,7 +101,9 @@ export class TreeView extends ItemView {
 			[['Mod', 'Shift'], 'Z', () => void this.undo('redo')],
 		];
 		for (const [modifiers, key, run] of keys) {
-			this.scope.register(modifiers, key, () => {
+			this.scope.register(modifiers, key, (event) => {
+				// パネルのボタン（取り込む・親を付ける）に移ったフォーカスでは、Enter と Tab をふだんどおりに効かせる。
+				if (event.target instanceof Element && event.target.closest('button, input, textarea, select')) return true;
 				run();
 				return false;
 			});
@@ -133,9 +135,9 @@ export class TreeView extends ItemView {
 		await super.setState(state, result);
 	}
 
-	/** コマンドから動かすときの枝：パネルで選んでいる枝。 */
+	/** コマンドから動かすときの枝：パネルで選んでいて、今も行が見えている枝。 */
 	selectedBranch(): string | null {
-		return this.movable ? this.selected : null;
+		return this.movable && this.selected !== null && this.rows.has(this.selected) ? this.selected : null;
 	}
 
 	async onOpen(): Promise<void> {

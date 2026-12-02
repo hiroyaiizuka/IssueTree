@@ -1,12 +1,11 @@
 import { type App, getFrontMatterInfo, Notice, parseYaml } from 'obsidian';
 import { type MoveKind, planMove, type PlacementWrite } from './core/branch-moves';
 import type { ChildPlace } from './core/child-order';
-import { isIssueTreeNote } from './core/issue-tree';
+import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
 import { isRecord } from './core/longform-index';
 import {
 	applyPlacementKeys,
 	MoveHistory,
-	type MoveRecord,
 	type NoteChange,
 	type PlacementKeys,
 	placementKeys,
@@ -27,7 +26,10 @@ import { vaultNoteIndex } from './tree-location';
 export function moveBranchCheck(app: App, mover: BranchMover, kind: MoveKind): (checking: boolean) => boolean {
 	return (checking) => {
 		const view = app.workspace.getActiveViewOfType(TreeView);
-		const path = view ? view.selectedBranch() : app.workspace.getActiveFile()?.path ?? null;
+		const file = view ? null : app.workspace.getActiveFile();
+		// コマンドの一覧を開くたびに 4 つとも呼ばれるので、木のノートでなければ Vault 全体を読まない。
+		if (file && !isIssueTreeNote(app.metadataCache.getFileCache(file)?.frontmatter)) return false;
+		const path = view ? view.selectedBranch() : file?.path ?? null;
 		if (path === null || !mover.canMove(path, kind)) return false;
 		if (!checking) {
 			void mover.move(path, kind).then((moved) => {
@@ -58,7 +60,7 @@ export class BranchMover {
 		return planMove(this.readForest().forest, path, kind) !== null;
 	}
 
-	/** 動かせたら true。動かせない位置（先頭で Alt+↑ など）なら何も書かずに false。 */
+	/** 1 枚でも書いたら true。動かせない位置（先頭で Alt+↑ など）なら何も書かずに false。 */
 	move(path: string, kind: MoveKind): Promise<boolean> {
 		return this.enqueue(() => this.runMove(path, kind));
 	}
@@ -91,9 +93,9 @@ export class BranchMover {
 			}
 			changes.push(change);
 		}
-		// 途中で止まっても、書けた分は取り消せるように覚える。
+		// 途中で止まっても、書けた分は取り消せるように覚え、パネルに見せる。
 		if (changes.length > 0) this.history.push({ moved: plan.moved, changes });
-		return changes.length === plan.writes.length;
+		return changes.length > 0;
 	}
 
 	private async runUndo(direction: 'undo' | 'redo'): Promise<string | null> {
@@ -109,11 +111,10 @@ export class BranchMover {
 			if (!current || !samePlacementKeys(current, step.expected)) return this.stop(t.undoChanged(noteName(step.path)));
 		}
 		for (const step of steps) {
-			const from = direction === 'undo' ? afterOf(record, step.path) : beforeOf(record, step.path);
-			const change = from && await this.writeNote(
+			const change = await this.writeNote(
 				step.path,
 				(current) => (samePlacementKeys(current, step.expected) ? step.write.keys : null),
-				from,
+				step.from,
 				step.write.place,
 			);
 			if (!change) return this.stop(t.undoFailed(noteName(step.path)));
@@ -137,7 +138,7 @@ export class BranchMover {
 		if (!file) return null;
 		try {
 			const frontmatter: unknown = parseYaml(getFrontMatterInfo(await this.app.vault.read(file)).frontmatter);
-			return isRecord(frontmatter) && isBranch(frontmatter) ? placementKeys(frontmatter) : null;
+			return isRecord(frontmatter) && isBranchNote(frontmatter) ? placementKeys(frontmatter) : null;
 		} catch {
 			return null;
 		}
@@ -160,7 +161,7 @@ export class BranchMover {
 		let change = null as NoteChange | null;
 		try {
 			await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-				if (!isBranch(frontmatter)) return;
+				if (!isBranchNote(frontmatter)) return;
 				const before = placementKeys(frontmatter);
 				const after = next(before);
 				if (!after) return;
@@ -191,16 +192,4 @@ function placeIn(forest: ParentLinkForest, path: string): ChildPlace | null {
 	const parentPath = place.trail[place.trail.length - 2]?.path ?? place.tree.rootPath;
 	const self = forest.children(parentPath).find((child) => child.path === path);
 	return self ? { parentPath, order: self.order } : null;
-}
-
-function beforeOf(record: MoveRecord, path: string): ChildPlace | null {
-	return record.changes.find((change) => change.path === path)?.before.place ?? null;
-}
-
-function afterOf(record: MoveRecord, path: string): ChildPlace | null {
-	return record.changes.find((change) => change.path === path)?.after.place ?? null;
-}
-
-function isBranch(frontmatter: Record<string, unknown>): boolean {
-	return isIssueTreeNote(frontmatter) && frontmatter.root !== true;
 }

@@ -22,6 +22,11 @@ export function isIssueTreeNote(frontmatter: unknown): boolean {
 		&& (frontmatter as Record<string, unknown>).type === 'issue-tree';
 }
 
+/** 根でない木のノート。IssueTree が `parent`・`order` を書き換えてよいのはこれだけ。 */
+export function isBranchNote(frontmatter: unknown): boolean {
+	return isIssueTreeNote(frontmatter) && (frontmatter as Record<string, unknown>).root !== true;
+}
+
 /**
  * 根からそのパスの枝までの道。木の並び順で最初に見つかった枝を使う。
  * 見つからなければ null。

@@ -31,6 +31,8 @@ export interface MoveRecord {
 export interface Reversal {
 	path: string;
 	expected: PlacementKeys;
+	/** 書く前の居場所（今の居場所）。 */
+	from: ChildPlace;
 	write: NoteState;
 }
 
@@ -53,8 +55,8 @@ export function applyPlacementKeys(frontmatter: Record<string, unknown>, keys: P
 /** 取り消しなら書いた後から書く前へ、やり直しならその逆。 */
 export function reversals(record: MoveRecord, direction: 'undo' | 'redo'): Reversal[] {
 	return record.changes.map(({ path, before, after }) => (direction === 'undo'
-		? { path, expected: after.keys, write: before }
-		: { path, expected: before.keys, write: after }));
+		? { path, expected: after.keys, from: after.place, write: before }
+		: { path, expected: before.keys, from: before.place, write: after }));
 }
 
 /** 直前の移動から最大 limit 手を覚える。新しく動かすと、やり直しの手は捨てる。 */

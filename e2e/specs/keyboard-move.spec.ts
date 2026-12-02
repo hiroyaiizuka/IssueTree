@@ -39,7 +39,9 @@ function visibleBranches(page: Page): Promise<[number, string][]> {
 }
 
 async function createNote(page: Page, name: string, content: string): Promise<void> {
-  await page.evaluate(([p, c]) => window.app.vault.create(p, c), [note(name), content] as const)
+  await page.evaluate(async ([p, c]) => {
+    await window.app.vault.create(p, c)
+  }, [note(name), content] as const)
 }
 
 /** A plain branch note under parent, as the fixture writes them. */

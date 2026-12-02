@@ -66,11 +66,13 @@ describe('reversals', () => {
 		expect(reversals(record('x.md'), 'undo')).toEqual([{
 			path: 'x.md',
 			expected: { parent: '[[B]]', order: undefined },
+			from: { parentPath: 'B.md', order: null },
 			write: { keys: { parent: '[[A]]', order: 10 }, place: { parentPath: 'A.md', order: 10 } },
 		}]);
 		expect(reversals(record('x.md'), 'redo')).toEqual([{
 			path: 'x.md',
 			expected: { parent: '[[A]]', order: 10 },
+			from: { parentPath: 'A.md', order: 10 },
 			write: { keys: { parent: '[[B]]', order: undefined }, place: { parentPath: 'B.md', order: null } },
 		}]);
 	});
