@@ -77,7 +77,10 @@ function fitQuestion(body: string, suffix: string): { fitted: string; truncated:
 		bytesLeft -= bytes;
 		charsLeft -= chars;
 	}
-	const trimmed = fitted.replace(TRAILING_TRIM, '');
+	const rest = body.slice(fitted.length);
+	// 切り目が末尾の `.md` の `.m` と `d` の間に当たったら、`.m` も落とす（名前に `.m` を残さない）。
+	const cutInsideExtension = /\.m$/i.test(fitted) && /^d/i.test(rest) && ONLY_TRIMMED.test(rest.slice(1));
+	const trimmed = (cutInsideExtension ? fitted.slice(0, -2) : fitted).replace(TRAILING_TRIM, '');
 	// 名前の後ろに残る全体が、どのみち落とす空白・`.`・`.md` だけなら、切ったとは言わない
 	// （切り目が `.md` の途中に当たっても、切らなかったときと同じ名前になる）。
 	return { fitted: trimmed || EMPTY_QUESTION, truncated: !ONLY_TRIMMED.test(body.slice(trimmed.length)) };

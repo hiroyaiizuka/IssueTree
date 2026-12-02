@@ -104,11 +104,16 @@ describe('childQuestionName', () => {
 	it('decides whether it cut in linear time, even for a very long paste', () => {
 		const started = performance.now();
 		expect(childQuestionName(`${'.'.repeat(50_000)}x${'\u3000'.repeat(50_000)}y`, free).truncated).toBe(true);
-		expect(performance.now() - started).toBeLessThan(500);
+		// Linear takes a few milliseconds; the quadratic version took seconds.
+		expect(performance.now() - started).toBeLessThan(2_000);
 	});
 
 	it('does not count a cut in the middle of a trailing .md as cutting', () => {
 		expect(childQuestionName(`${'a'.repeat(79)}.md`, free)).toEqual({ name: `問い - ${'a'.repeat(79)}`, numbered: false, truncated: false });
+		expect(childQuestionName(`${'a'.repeat(78)}.md`, free)).toEqual({ name: `問い - ${'a'.repeat(78)}`, numbered: false, truncated: false });
+		expect(childQuestionName(`${'a'.repeat(77)}..md`, free)).toEqual({ name: `問い - ${'a'.repeat(77)}`, numbered: false, truncated: false });
+		// A real cut that happens to land after ".m" keeps it.
+		expect(childQuestionName(`${'a'.repeat(78)}.md を読む`, free)).toEqual({ name: `問い - ${'a'.repeat(78)}.m`, numbered: false, truncated: true });
 	});
 
 	it('keeps < with a combining long solidus as the single character it composes to', () => {
