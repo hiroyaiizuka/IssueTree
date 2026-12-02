@@ -16,6 +16,8 @@ const EDGE = 32;
 /** 1 フレームでスクロールする最大と最小の量（px）。最小は、縮小表示で丸められても動く量。 */
 const MAX_SCROLL = 14;
 const MIN_SCROLL = 2;
+/** 段の幅が測れない（テーマが段を付けない）ときに、横のずらしの 1 段とみなす幅（px）。 */
+const FALLBACK_INDENT = 16;
 
 /** ドラッグが木のパネルに求めること。 */
 export interface DragHost {
@@ -168,7 +170,8 @@ export class BranchDrag {
 		if (this.session !== session || event.pointerId !== session.pointerId) return;
 		// 主ボタンが上がっているのに動いた（ほかのボタンを押したまま離した・離しが届かなかった）なら、どこにも落とさずにやめる。
 		if ((event.buttons & 1) === 0) {
-			this.cancel();
+			// 主ボタンはもう離しているので、その click はすぐ来る。
+			this.end(true);
 			return;
 		}
 		session.at = { x: event.clientX, y: event.clientY };
@@ -328,9 +331,8 @@ export class BranchDrag {
 			if (step === 0 || atEnd) return;
 			const before = scroller.scrollTop;
 			scroller.scrollTop = before + step;
-			// 動いたら落とす先を決め直す（その中で次のフレームを頼む）。丸められて動かなくても、帯の中にいる間は続ける。
+			// 動いたら落とす先を決め直す（その中で次のフレームを頼む）。動かなければ止まる。
 			if (scroller.scrollTop !== before) this.update(session);
-			else this.keepScrolling(session);
 		});
 	}
 
@@ -374,15 +376,16 @@ export class BranchDrag {
 	/** 1 段の幅。行と同じ形の見えない要素を list に置き、親の行と子の行の書き始めの差を測る（パネルの CSS とテーマのとおり）。 */
 	private indentWidth(list: HTMLElement, rtl: boolean): number {
 		const self = 'tree-item-self is-clickable issue-tree-branch-self';
-		const probe = list.createDiv({ cls: 'tree-item issue-tree-branch mod-collapsible issue-tree-indent-probe' });
+		const item = 'tree-item issue-tree-branch mod-collapsible';
+		const probe = list.createDiv({ cls: `${item} issue-tree-indent-probe` });
 		const parentSelf = probe.createDiv({ cls: self });
-		const childSelf = probe.createDiv({ cls: 'tree-item-children' }).createDiv({ cls: 'tree-item issue-tree-branch' }).createDiv({ cls: self });
+		const childSelf = probe.createDiv({ cls: 'tree-item-children' }).createDiv({ cls: item }).createDiv({ cls: self });
 		const parent = parentSelf.getBoundingClientRect();
 		const child = childSelf.getBoundingClientRect();
 		probe.remove();
 		const width = rtl ? parent.right - child.right : child.left - parent.left;
-		// テーマが段を付けない（幅が 0）なら、横のずらしで段を変えすぎないよう 16px とみなす。
-		return width > 0 ? width : 16;
+		// テーマが段を付けない（幅が 0）なら、横のずらしで段を変えすぎないよう FALLBACK_INDENT とみなす。
+		return width > 0 ? width : FALLBACK_INDENT;
 	}
 }
 
