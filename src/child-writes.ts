@@ -37,11 +37,22 @@ export class RecentChildWrites {
 	/** before は recordWrite のとおり。返す関数は、書けなかったときに覚える前へ戻す。 */
 	record(path: string, place: ChildPlace, before: readonly string[]): () => void {
 		const previous = this.writes.get(path);
-		this.remember(path, recordWrite(previous, place, before, Date.now()));
+		const write = recordWrite(previous, place, before, Date.now());
+		this.remember(path, write);
 		return () => {
+			// その後に同じノートへ書いた記録は残す。
+			if (this.writes.get(path) !== write) return;
 			if (previous) this.remember(path, previous);
-			else this.writes.delete(path);
+			else this.forget(path);
 		};
+	}
+
+	/** 忘れて知らせる（その記録で組んだパネルの木を組み直させる）。 */
+	private forget(path: string): void {
+		this.writes.delete(path);
+		window.clearTimeout(this.timers.get(path));
+		this.timers.delete(path);
+		for (const listener of this.expired) listener();
 	}
 
 	/** 覚え、最後に書いてから SETTLE_AFTER が経ったら忘れて知らせる。 */
@@ -49,10 +60,7 @@ export class RecentChildWrites {
 		this.writes.set(path, write);
 		window.clearTimeout(this.timers.get(path));
 		this.timers.set(path, window.setTimeout(() => {
-			this.timers.delete(path);
-			if (this.writes.get(path) !== write) return;
-			this.writes.delete(path);
-			for (const listener of this.expired) listener();
+			if (this.writes.get(path) === write) this.forget(path);
 		}, Math.max(0, write.at + SETTLE_AFTER + 1 - Date.now())));
 	}
 
