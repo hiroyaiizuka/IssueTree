@@ -160,6 +160,12 @@ test("a long hypothesis stays on one line and a narrow panel does not scroll sid
   const lineHeight = await panel(page).locator(".issue-tree-hypothesis", { hasText: "資料を先に配る" }).evaluate((el) => el.getBoundingClientRect().height)
   expect(await long.evaluate((el) => el.getBoundingClientRect().height)).toBe(lineHeight)
   expect(await overflows(page)).toBe(false)
+  // The long name wraps inside the panel instead of running past its right edge (or being clipped there).
+  const nameRight = await panel(page).locator(".issue-tree-name", { hasText: longName }).evaluate((el) => {
+    const panelRight = el.closest(".issue-tree-view")?.getBoundingClientRect().right ?? 0
+    return Math.ceil(el.getBoundingClientRect().right) <= Math.ceil(panelRight)
+  })
+  expect(nameRight).toBe(true)
 })
 
 test("changing the keys from outside redraws only that row, without reopening the panel", async ({ obsidian }) => {
