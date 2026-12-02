@@ -34,32 +34,46 @@ export type DropTarget
 		| { kind: 'between'; parentPath: string; after: string | null };
 
 /**
+ * 絞り込んだパネルで動かすときの範囲。visible は見えている枝で、兄弟はこれだけを数える（隠れた兄弟は飛び越える。
+ * 書く `order` は木の全体の兄弟で決める）。rootPath は出している枝の根（「この枝の下だけ」の根か木の根）で、そこから外へは出さない。
+ */
+export interface MoveScope {
+	rootPath: string;
+	visible: ReadonlySet<string>;
+}
+
+/**
  * path の枝を kind のとおり動かすときに書くこと。動かせない（根・木の外・先頭で Alt+↑・末尾で Alt+↓・
  * 先頭の兄弟で Tab・根の直下で Shift+Tab）ときは null（何も書かない）。子孫は親を指すだけなので書かない。
+ * scope があれば、先頭・末尾・上の兄弟は見えている兄弟で決め、scope の根の直下では Shift+Tab しない。
  */
-export function planMove(forest: ParentLinkForest, path: string, kind: MoveKind): MovePlan | null {
+export function planMove(forest: ParentLinkForest, path: string, kind: MoveKind, scope?: MoveScope): MovePlan | null {
 	const place = forest.place(path);
 	if (place?.kind !== 'branch') return null;
 	const { trail, tree } = place;
 	const parentPath = trail[trail.length - 2]?.path ?? tree.rootPath;
-	const siblings = forest.children(parentPath);
-	const index = siblings.findIndex((sibling) => sibling.path === path);
+	const siblings = forest.children(parentPath).map((sibling) => sibling.path);
+	const shown = scope ? siblings.filter((sibling) => sibling === path || scope.visible.has(sibling)) : siblings;
+	const index = shown.indexOf(path);
 	if (index === -1) return null;
 
 	switch (kind) {
-		case 'up':
-			if (index === 0) return null;
-			return planDrop(forest, path, { kind: 'between', parentPath, after: siblings[index - 2]?.path ?? null });
+		case 'up': {
+			const above = shown[index - 1];
+			if (above === undefined) return null;
+			// 上の兄弟のすぐ前（木の全体の兄弟で、その前の兄弟の次）に入る。
+			return planDrop(forest, path, { kind: 'between', parentPath, after: siblings[siblings.indexOf(above) - 1] ?? null });
+		}
 		case 'down': {
-			const next = siblings[index + 1];
-			return next ? planDrop(forest, path, { kind: 'between', parentPath, after: next.path }) : null;
+			const next = shown[index + 1];
+			return next === undefined ? null : planDrop(forest, path, { kind: 'between', parentPath, after: next });
 		}
 		case 'indent': {
-			const above = siblings[index - 1];
-			return above ? planDrop(forest, path, { kind: 'into', parentPath: above.path }) : null;
+			const above = shown[index - 1];
+			return above === undefined ? null : planDrop(forest, path, { kind: 'into', parentPath: above });
 		}
 		case 'outdent': {
-			if (trail.length < 2) return null;
+			if (trail.length < 2 || parentPath === scope?.rootPath) return null;
 			const grandparentPath = trail[trail.length - 3]?.path ?? tree.rootPath;
 			return planDrop(forest, path, { kind: 'between', parentPath: grandparentPath, after: parentPath });
 		}
