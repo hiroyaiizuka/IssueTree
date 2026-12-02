@@ -390,7 +390,21 @@ test.describe("screenshots", () => {
       const bottom = root.querySelector(".issue-tree-branches")?.getBoundingClientRect().bottom ?? bounds.bottom
       return { x: bounds.x, y: bounds.y, width: bounds.width, height: Math.min(bounds.height, bottom - bounds.y + 16) }
     })
-    const body = await page.screenshot({ clip })
+    // A clipped screenshot makes Chromium drop the pointer capture and report the button as released, which ends the drag.
+    // So take the whole window and cut the panel out of it in the page.
+    const whole = await page.screenshot()
+    const cut = await page.evaluate(async ([data, rect]) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${data}`
+      await image.decode()
+      const scale = window.devicePixelRatio
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.round(rect.width * scale)
+      canvas.height = Math.round(rect.height * scale)
+      canvas.getContext("2d")?.drawImage(image, rect.x * scale, rect.y * scale, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height)
+      return canvas.toDataURL("image/png").split(",")[1] ?? ""
+    }, [whole.toString("base64"), clip] as const)
+    const body = Buffer.from(cut, "base64")
     fs.writeFileSync(testInfo.outputPath(`panel-drag-${name}-${theme}.png`), body)
     await testInfo.attach(`panel-drag-${name}-${theme}`, { body, contentType: "image/png" })
   }
