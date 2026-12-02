@@ -330,7 +330,8 @@ export class BranchDrag {
 			// 帯を出たか、端に着いたら止まる（次にポインタが動いたら、また確かめる）。
 			if (step === 0 || atEnd) return;
 			const before = scroller.scrollTop;
-			scroller.scrollTop = before + step;
+			// テーマが滑らかなスクロールにしていても、1 フレームずつその場で動かす。
+			scroller.scrollBy({ top: step, behavior: 'instant' });
 			// 動いたら落とす先を決め直す（その中で次のフレームを頼む）。動かなければ止まる。
 			if (scroller.scrollTop !== before) this.update(session);
 		});
