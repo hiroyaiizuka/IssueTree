@@ -105,6 +105,8 @@ export class TreeView extends ItemView {
 			this.scope.register(modifiers, key, (event) => {
 				// パネルのボタン（取り込む・親を付ける）に移ったフォーカスでは、Enter と Tab をふだんどおりに効かせる。
 				if (event.target instanceof Element && event.target.closest('button, input, textarea, select')) return true;
+				// 枝を出していない（メッセージだけの）ときは、矢印などでふだんどおりスクロールできるようにする。取り消しは木によらない。
+				if (this.shown.length === 0 && key.toLowerCase() !== 'z') return true;
 				return run() === false;
 			});
 		}
@@ -145,9 +147,8 @@ export class TreeView extends ItemView {
 	canMoveSelected(kind: MoveKind): boolean {
 		const path = this.selectedBranch();
 		if (path === null) return false;
-		// 外の変更で組み直しを待っている間も、コマンドを落とさない。
-		this.forest ??= this.mover.readForest().forest;
-		return planMove(this.forest, path, kind) !== null;
+		// 外の変更で組み直しを待っている間も、コマンドを落とさない（組み直しは refresh に任せ、this.forest は変えない）。
+		return planMove(this.forest ?? this.mover.readForest().forest, path, kind) !== null;
 	}
 
 	async onOpen(): Promise<void> {
@@ -160,8 +161,10 @@ export class TreeView extends ItemView {
 
 		// file-open は埋め込みのノートでも来るので、開いているノートは workspace に聞く。
 		this.registerEvent(workspace.on('file-open', (file) => {
-			this.file = workspace.getActiveFile() ?? file;
-			this.selected = this.revealing = this.file?.path ?? null;
+			const opened = workspace.getActiveFile() ?? file;
+			// 同じノートでまた来たとき（埋め込みなど）は、キーで選んだ枝をそのままにする。
+			if (opened?.path !== this.file?.path) this.revealing = opened?.path ?? null;
+			this.file = opened;
 			this.refresh();
 		}));
 		this.registerEvent(metadataCache.on('changed', (file, _data, cache) => {
@@ -177,7 +180,7 @@ export class TreeView extends ItemView {
 		this.registerEvent(vault.on('delete', (file) => this.rebuildFor(file)));
 
 		this.file = workspace.getActiveFile();
-		this.selected = this.revealing = this.file?.path ?? null;
+		this.revealing = this.file?.path ?? null;
 		this.rebuild();
 		// 判定日が来た印は日付で変わるので、パネルを開いたまま日付が変わったら、印の変わる行だけ描き直す。
 		this.registerInterval(window.setInterval(() => {
@@ -193,7 +196,7 @@ export class TreeView extends ItemView {
 			this.registerEvent(vault.on('create', (file) => this.rebuildFor(file)));
 			if (wasReady) return;
 			this.file ??= workspace.getActiveFile();
-			this.selected ??= this.revealing = this.file?.path ?? null;
+			if (this.selected === null) this.revealing = this.file?.path ?? null;
 			this.rebuild();
 		});
 	}
@@ -438,7 +441,7 @@ export class TreeView extends ItemView {
 
 	/** 書いたばかりの値を重ねた木で、待たずに描き直す（cache が追いつくのを待たない）。 */
 	private showMoved(path: string): void {
-		this.selected = this.revealing = path;
+		this.revealing = path;
 		this.refreshSoon.cancel();
 		this.forest = null;
 		this.refresh();

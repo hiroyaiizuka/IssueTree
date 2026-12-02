@@ -1,6 +1,6 @@
 import { type App, Notice } from 'obsidian';
 import { type MoveKind, planMove, type PlacementWrite } from './core/branch-moves';
-import type { ChildPlace } from './core/child-order';
+import { type ChildPlace, numericOrder } from './core/child-order';
 import { isBranchNote, isIssueTreeNote } from './core/issue-tree';
 import {
 	applyPlacementKeys,
@@ -84,10 +84,15 @@ export class BranchMover {
 		const { forest } = this.readForest();
 		const plan = planMove(forest, path, kind);
 		if (!plan) return false;
-		// 振り直しを途中で止めて木が崩れないよう、書く前にみな今も木の枝かを確かめる。
-		for (const write of plan.writes) {
-			if (await this.readKeys(write.path)) continue;
-			new Notice(t.moveFailed(noteName(write.path)));
+		// 振り直しを途中で止めて木が崩れないよう、書く前にみな今も木の枝で、`order` が計画のときのままかを確かめる
+		// （cache が外の書き換えに追いついていなければ、計画が古い）。
+		const current = await Promise.all(plan.writes.map((write) => this.readKeys(write.path)));
+		const changed = plan.writes.find((write, i) => {
+			const keys = current[i];
+			return !keys || numericOrder(keys.order) !== write.from.order;
+		});
+		if (changed) {
+			new Notice(t.moveFailed(noteName(changed.path)));
 			return false;
 		}
 		const parentPath = plan.writes[0]?.place.parentPath;
@@ -116,10 +121,12 @@ export class BranchMover {
 		const steps = reversals(record, direction);
 		const index = vaultNoteIndex(this.app);
 		// 1 枚でも外から書き換わっていたら、どれも書かない（半分だけ戻すと木が崩れる）。
-		for (const step of steps) {
-			const current = await this.readKeys(step.path);
-			if (!current || !samePlacementKeys(current, step.expected)) return this.stop(t.undoChanged(noteName(step.path)));
-		}
+		const current = await Promise.all(steps.map((step) => this.readKeys(step.path)));
+		const changed = steps.find((step, i) => {
+			const keys = current[i];
+			return !keys || !samePlacementKeys(keys, step.expected);
+		});
+		if (changed) return this.stop(t.undoChanged(noteName(changed.path)));
 		for (const step of steps) {
 			const change = await this.writeNote(
 				step.path,

@@ -87,6 +87,7 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 	const appended = sameParent ? null : writes.appendOrder(forest, parentPath, file.path);
 	const before = writes.cachedPlace(app, file.path);
 	let written = false;
+	let undoRecord: (() => void) | null = null;
 	try {
 		// cache は遅れるので、書く直前の中身で木のノートかを確かめ直す。processFrontMatter は何も変えなくても
 		// ファイルを書き直すので、書かないノートは先に読んで外す。
@@ -97,18 +98,20 @@ async function attach(app: App, writes: RecentChildWrites, file: TFile, parentPa
 			if (!sameParent) {
 				if (appended === null) delete frontmatter.order;
 				else frontmatter.order = appended;
+				// ファイルに書く前に覚える（書いている間は cache がそのノートの frontmatter を見せず、木から一瞬消えるため）。
+				// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない。
+				undoRecord = writes.record(file.path, { parentPath, order: appended }, before);
 			}
 			written = true;
 		});
 	} catch (error) {
 		console.error(`IssueTree: could not attach ${file.path}`, error);
+		(undoRecord as (() => void) | null)?.();
 		written = false;
 	}
 	if (!written) {
 		new Notice(t.attachFailed(file.basename));
 		return;
 	}
-	// 今の親を選び直しただけなら、木の中の居場所は変わらないので覚えない（cache が書く前と同じまま、忘れる時が来ない）。
-	if (!sameParent) writes.record(file.path, { parentPath, order: appended }, before);
 	new Notice(t.attached(file.basename, parent.basename));
 }

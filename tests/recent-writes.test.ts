@@ -46,5 +46,7 @@ describe('recent writes', () => {
 		expect(isSettled(back, key(30), false, SOON)).toBe(false);
 		expect(isSettled(back, key(15), false, SOON)).toBe(false);
 		expect(isSettled(back, key(30), true, SOON)).toBe(true);
+		// changed が来なくても、しばらく経てば cache は追いついている。
+		expect(isSettled(back, key(30), false, NOT_READ_GRACE + 1)).toBe(true);
 	});
 });

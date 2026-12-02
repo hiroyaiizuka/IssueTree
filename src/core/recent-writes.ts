@@ -40,7 +40,7 @@ export function recordWrite(previous: RecentWrite | undefined, place: ChildPlace
  */
 export function isSettled(write: RecentWrite, cached: string, onChanged: boolean, now: number): boolean {
 	if (cached === NOT_READ) return now - write.at > NOT_READ_GRACE;
-	if (cached === placeKeyOf(write.place)) return onChanged || !write.returned;
+	if (cached === placeKeyOf(write.place)) return onChanged || !write.returned || now - write.at > NOT_READ_GRACE;
 	return !write.stale.has(cached);
 }
 
