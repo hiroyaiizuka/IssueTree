@@ -15,9 +15,16 @@ export function canStartTesting(keys: HitKeys | null): boolean {
 	return startable(keys) && keys.hypothesis !== null;
 }
 
-/** 「当たりを書く…」を出すか：当たりが空で、書けばそのまま確かめ始められる枝。 */
-export function canWriteHypothesis(keys: HitKeys | null): boolean {
-	return startable(keys) && keys.hypothesis === null;
+/**
+ * 「当たりを書く…」を出すか：`hypothesis` が無いか空白だけで、書けばそのまま確かめ始められる枝。文字列でない値（リストや数）は
+ * パネルでは当たりが空と読むが、利用者の値なので上書きしない。
+ */
+export function canWriteHypothesis(frontmatter: Readonly<Record<string, unknown>> | null | undefined, today: string): boolean {
+	return startable(readHitKeys(frontmatter, today)) && blank(frontmatter?.hypothesis);
+}
+
+function blank(value: unknown): boolean {
+	return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 }
 
 export type HitKey = 'hypothesis' | 'verdict' | 'updated';
@@ -54,7 +61,7 @@ export function applyHitWrite(
 ): { changes: KeyChange[]; logLine: string | null } | null {
 	const keys = readHitKeys(frontmatter, today);
 	if (!startable(keys)) return null;
-	if (write.hypothesis === undefined ? keys.hypothesis === null : keys.hypothesis !== null) return null;
+	if (write.hypothesis === undefined ? keys.hypothesis === null : !blank(frontmatter.hypothesis)) return null;
 	const hypothesis = write.hypothesis ?? keys.hypothesis;
 	const next: [HitKey, unknown][] = [];
 	if (write.hypothesis !== undefined) next.push(['hypothesis', write.hypothesis]);

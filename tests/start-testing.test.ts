@@ -20,10 +20,13 @@ describe('canStartTesting and canWriteHypothesis', () => {
 		['no hypothesis while testing', { verdict: 'testing' }, false, false],
 		['no hypothesis and dropped', { verdict: 'dropped' }, false, false],
 		['the root', { root: true, hypothesis: 'A' }, false, false],
+		// Not a string: the panel shows no hypothesis, but the value is the user's, so it is not offered for overwriting.
+		['a list as the hypothesis', { hypothesis: ['A', 'B'] }, false, false],
+		['a number as the hypothesis', { hypothesis: 42, verdict: 'miss' }, false, false],
 	];
 	it.each(cases)('%s', (_name, frontmatter, start, write) => {
 		expect(canStartTesting(keysOf(frontmatter))).toBe(start);
-		expect(canWriteHypothesis(keysOf(frontmatter))).toBe(write);
+		expect(canWriteHypothesis({ type: 'issue-tree', ...frontmatter }, TODAY)).toBe(write);
 	});
 });
 
@@ -74,6 +77,7 @@ describe('applyHitWrite', () => {
 			[{ type: 'issue-tree', root: true, hypothesis: 'H' }, { startTesting: true }],
 			// Someone wrote a hypothesis in the properties while the modal was open: do not overwrite it.
 			[{ type: 'issue-tree', hypothesis: 'H' }, { hypothesis: 'new', startTesting: true }],
+			[{ type: 'issue-tree', hypothesis: ['A', 'B'] }, { hypothesis: 'new', startTesting: false }],
 		];
 		for (const [frontmatter, write] of cases) {
 			const before = structuredClone(frontmatter);

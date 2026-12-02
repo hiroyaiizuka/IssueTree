@@ -60,9 +60,9 @@ class WriteHypothesisModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	/** 入れた文を 1 行にしたもの。空白だけなら null。 */
+	/** 入れた文を 1 行にしたもの（改行だけを空白にし、全角の空白などはそのまま残す）。空白だけなら null。 */
 	private hypothesis(): string | null {
-		const line = this.text.replace(/\s+/g, ' ').trim();
+		const line = this.text.replace(/[\r\n]+/g, ' ').trim();
 		return line === '' ? null : line;
 	}
 

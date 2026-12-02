@@ -242,9 +242,9 @@ export class TreeView extends ItemView {
 
 	/** その枝で打つ「この当たりを確かめ始める」か「当たりを書く…」（writes）。どちらも出ない枝では null。 */
 	private startTestingAction(path: string): { writes: boolean; run: () => void } | null {
-		const keys = readHitKeys(this.app.metadataCache.getCache(path)?.frontmatter, today());
-		if (canStartTesting(keys)) return { writes: false, run: () => void this.mover.writeHit(path, { startTesting: true }) };
-		if (canWriteHypothesis(keys)) return { writes: true, run: () => openWriteHypothesis(this.app, this.mover, path) };
+		const frontmatter = this.app.metadataCache.getCache(path)?.frontmatter;
+		if (canStartTesting(readHitKeys(frontmatter, today()))) return { writes: false, run: () => void this.mover.writeHit(path, { startTesting: true }) };
+		if (canWriteHypothesis(frontmatter, today())) return { writes: true, run: () => openWriteHypothesis(this.app, this.mover, path) };
 		return null;
 	}
 
