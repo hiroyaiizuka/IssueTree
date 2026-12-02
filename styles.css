@@ -366,3 +366,58 @@ body.issue-tree-dragging.issue-tree-no-drop,
 body.issue-tree-dragging.issue-tree-no-drop .issue-tree-grip {
 	cursor: no-drop;
 }
+
+/* ★の付け外し。★の無い行にも薄い☆を出す（モバイルには hover が無い）。行に乗ると少し濃くする。 */
+.issue-tree-view .issue-tree-focus-toggle {
+	cursor: var(--cursor);
+}
+
+.issue-tree-view .issue-tree-focus-toggle.is-empty {
+	color: var(--text-faint);
+}
+
+.issue-tree-view .issue-tree-branch-self:hover .issue-tree-focus-toggle.is-empty,
+.issue-tree-view .issue-tree-focus-toggle:hover {
+	color: var(--text-accent);
+}
+
+/* 絞り込みの切り替え（パンくずの上）。押せる物はフォーカスを取らない div で、押している物を強調する。 */
+.issue-tree-view .issue-tree-filter-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-2);
+	margin-bottom: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+}
+
+.issue-tree-view .issue-tree-filter {
+	padding: var(--size-2-1) var(--size-4-2);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+
+.issue-tree-view .issue-tree-filter:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.issue-tree-view .issue-tree-filter.is-active {
+	border-color: var(--interactive-accent);
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.issue-tree-view .issue-tree-focused-count {
+	margin-inline-start: auto;
+	color: var(--text-accent);
+	font-variant-numeric: tabular-nums;
+}
+
+/* 「選んだ枝だけ」で、★の枝の祖先として残した枝。道筋が分かるよう薄く出す。 */
+.issue-tree-view .issue-tree-branch-self.issue-tree-dimmed .issue-tree-body {
+	color: var(--text-muted);
+	opacity: 0.7;
+}

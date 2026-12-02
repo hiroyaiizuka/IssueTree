@@ -185,3 +185,54 @@ describe('planDrop', () => {
 		for (const [path, kind, target] of same) expect(planDrop(forest, path, target)).toEqual(planMove(forest, path, kind));
 	});
 });
+
+describe('planMove in a filtered panel', () => {
+	const kinds: MoveKind[] = ['up', 'down', 'indent', 'outdent'];
+	const all = new Set(['A.md', 'a1.md', 'a2.md', 'B.md', 'b1.md', 'b2.md', 'b2x.md', 'C.md']);
+	// 「選んだ枝だけ」で B が隠れている（A と C は見えている）。
+	const hidingB = { rootPath: '根.md', visible: new Set(['A.md', 'a1.md', 'C.md']) };
+
+	it('moves the same as without a filter when every branch is visible', () => {
+		for (const path of all) {
+			for (const kind of kinds) expect(planMove(forest, path, kind, { rootPath: '根.md', visible: all })).toEqual(planMove(forest, path, kind));
+		}
+	});
+
+	it('jumps over a hidden sibling, with the order set among all the siblings', () => {
+		expect(planMove(forest, 'A.md', 'down', hidingB)).toEqual(planDrop(forest, 'A.md', { kind: 'between', parentPath: '根.md', after: 'C.md' }));
+		expect(planMove(forest, 'A.md', 'down', hidingB)?.writes.map((write) => [write.path, write.place.order])).toEqual([
+			['A.md', 30], ['B.md', 10], ['C.md', 20],
+		]);
+		expect(planMove(forest, 'C.md', 'up', hidingB)).toEqual(planDrop(forest, 'C.md', { kind: 'between', parentPath: '根.md', after: null }));
+		expect(planMove(forest, 'C.md', 'indent', hidingB)).toEqual(planDrop(forest, 'C.md', { kind: 'into', parentPath: 'A.md' }));
+	});
+
+	it('stops at the first and the last visible sibling', () => {
+		expect(planMove(forest, 'A.md', 'up', hidingB)).toBeNull();
+		expect(planMove(forest, 'A.md', 'indent', hidingB)).toBeNull();
+		expect(planMove(forest, 'C.md', 'down', hidingB)).toBeNull();
+	});
+
+	it('does not outdent out of the branch the panel is rooted at', () => {
+		const underB = { rootPath: 'B.md', visible: new Set(['b1.md', 'b2.md', 'b2x.md']) };
+		expect(planMove(forest, 'b2.md', 'outdent', underB)).toBeNull();
+		expect(planMove(forest, 'b2x.md', 'outdent', underB)).toEqual(planMove(forest, 'b2x.md', 'outdent'));
+	});
+});
+
+describe('planDrop in a filtered panel', () => {
+	const hidingB = { rootPath: '根.md', visible: new Set(['A.md', 'C.md']) };
+
+	it('writes nothing for a drop where the branch already is among the visible siblings', () => {
+		// C は見えている A のすぐ後ろにいる（間の B は隠れている）。
+		expect(planDrop(forest, 'C.md', { kind: 'between', parentPath: '根.md', after: 'A.md' }, hidingB)).toBeNull();
+		expect(planDrop(forest, 'C.md', { kind: 'into', parentPath: '根.md' }, hidingB)).toBeNull();
+		expect(planDrop(forest, 'C.md', { kind: 'between', parentPath: '根.md', after: 'A.md' })).not.toBeNull();
+	});
+
+	it('still moves a branch to another visible place', () => {
+		expect(planDrop(forest, 'C.md', { kind: 'between', parentPath: '根.md', after: null }, hidingB))
+			.toEqual(planDrop(forest, 'C.md', { kind: 'between', parentPath: '根.md', after: null }));
+		expect(planDrop(forest, 'A.md', { kind: 'into', parentPath: '根.md' }, hidingB)).toEqual(planDrop(forest, 'A.md', { kind: 'into', parentPath: '根.md' }));
+	});
+});

@@ -1,5 +1,6 @@
 // 枝ノートの当たりのキー（要件 PR #8 の docs/architecture.md「当たりのキー → キーと値」の読む規則）。読むだけで、書かない。
 // ステータス契約のキー（status・canonical・normative など）は読まない。
+import { isFocusedValue } from './focus';
 
 export const VERDICTS = ['open', 'testing', 'hit', 'miss', 'dropped'] as const;
 export type Verdict = typeof VERDICTS[number];
@@ -40,7 +41,7 @@ export function readHitKeys(frontmatter: Readonly<Record<string, unknown>> | nul
 		killIf: firstLine(fm.kill_if),
 		checkBy,
 		verdict,
-		focus: fm.focus === true,
+		focus: isFocusedValue(fm.focus),
 		due: hypothesis !== null && checkBy.kind === 'date' && checkBy.date <= today
 			&& (verdict === 'open' || verdict === 'testing'),
 	};

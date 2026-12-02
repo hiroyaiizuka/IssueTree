@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyPlacementKeys, MoveHistory, type MoveRecord, placementKeys, reversals, samePlacementKeys } from '../src/core/move-history';
+import { applyPlacementKeys, MoveHistory, type MoveRecord, placementKeys, recordSubject, reversals, samePlacementKeys } from '../src/core/move-history';
 
 const record = (moved: string): MoveRecord => ({
+	kind: 'move',
 	moved,
 	changes: [{
 		path: moved,
@@ -42,7 +43,7 @@ describe('MoveHistory', () => {
 		for (let i = 0; i < 25; i++) history.push(record(`${i}.md`));
 		const undone: string[] = [];
 		for (let next = history.nextUndo(); next; next = history.nextUndo()) {
-			undone.push(next.moved);
+			undone.push(recordSubject(next));
 			history.undid(next);
 		}
 		expect(undone).toHaveLength(20);

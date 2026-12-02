@@ -4,7 +4,7 @@ import { attachParentCheck, openAttachParent } from './attach-parent';
 import { RecentChildWrites } from './child-writes';
 import { handBranchCheck } from './hand-branch';
 import { importLongformCheck, openImportFor } from './import-longform';
-import { BranchMover, moveBranchCheck } from './move-branch';
+import { BranchMover, moveBranchCheck, toggleFocusCheck } from './move-branch';
 import { t } from './strings';
 import { revealTreeView, TREE_VIEW_TYPE, TreeView } from './tree-view';
 
@@ -50,6 +50,13 @@ export default class IssueTreePlugin extends Plugin {
 			id: 'attach-parent',
 			name: t.attachParent,
 			checkCallback: attachParentCheck(this.app, writes),
+		});
+
+		// パネルの中では Space や行の☆でも付け外しする。既定のホットキーは付けない。
+		this.addCommand({
+			id: 'toggle-focus',
+			name: t.toggleFocus,
+			checkCallback: toggleFocusCheck(this.app, mover),
 		});
 
 		// パネルの中では Alt+↑↓・Tab・Shift+Tab で動かす。コマンドは、好きなホットキーを付けるため（既定のホットキーは付けない）。

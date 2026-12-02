@@ -1,7 +1,8 @@
 import type { ChildPlace } from './child-order';
+import type { FocusRecord } from './focus';
 
 // パネルの取り消しとやり直し。frontmatter の書き込みにはエディタの取り消しが効かないので、
-// パネルで動かした手を覚えておき、前の `parent`・`order` を書き戻す。
+// パネルで動かした手と★の付け外しを覚えておき、前の `parent`・`order`（か `focus`）を書き戻す。
 
 /** frontmatter の `parent` と `order` の値そのもの。undefined はキーが無い。 */
 export interface PlacementKeys {
@@ -23,6 +24,7 @@ export interface NoteChange {
 
 /** 1 回の移動で書いたノート。moved は動かした枝（取り消した後もそれを選ぶ）。 */
 export interface MoveRecord {
+	kind: 'move';
 	moved: string;
 	changes: NoteChange[];
 }
@@ -59,36 +61,44 @@ export function reversals(record: MoveRecord, direction: 'undo' | 'redo'): Rever
 		: { path, expected: before.keys, from: before.place, write: after }));
 }
 
-/** 直前の移動から最大 limit 手を覚える。新しく動かすと、やり直しの手は捨てる。 */
+/** パネルの取り消しに積む手：移動か、★の付け外し。 */
+export type PanelRecord = MoveRecord | FocusRecord;
+
+/** 取り消した後に選ぶ枝（動かした枝か、★を付け外しした枝）。 */
+export function recordSubject(record: PanelRecord): string {
+	return record.kind === 'move' ? record.moved : record.path;
+}
+
+/** 直前の手から最大 limit 手を覚える。新しく手を打つと、やり直しの手は捨てる。 */
 export class MoveHistory {
-	private readonly done: MoveRecord[] = [];
-	private undone: MoveRecord[] = [];
+	private readonly done: PanelRecord[] = [];
+	private undone: PanelRecord[] = [];
 
 	constructor(private readonly limit = 20) {}
 
-	push(record: MoveRecord): void {
+	push(record: PanelRecord): void {
 		this.done.push(record);
 		if (this.done.length > this.limit) this.done.shift();
 		this.undone = [];
 	}
 
 	/** 次に取り消す手（取り消せたら undid を呼ぶ）。 */
-	nextUndo(): MoveRecord | null {
+	nextUndo(): PanelRecord | null {
 		return this.done[this.done.length - 1] ?? null;
 	}
 
-	undid(record: MoveRecord): void {
+	undid(record: PanelRecord): void {
 		if (this.done[this.done.length - 1] !== record) return;
 		this.done.pop();
 		this.undone.push(record);
 	}
 
 	/** 次にやり直す手（やり直せたら redid を呼ぶ）。 */
-	nextRedo(): MoveRecord | null {
+	nextRedo(): PanelRecord | null {
 		return this.undone[this.undone.length - 1] ?? null;
 	}
 
-	redid(record: MoveRecord): void {
+	redid(record: PanelRecord): void {
 		if (this.undone[this.undone.length - 1] !== record) return;
 		this.undone.pop();
 		this.done.push(record);
@@ -101,6 +111,7 @@ export class MoveHistory {
 	}
 }
 
-function sameValue(a: unknown, b: unknown): boolean {
+/** frontmatter の値が同じか（配列やオブジェクトは中身で比べる）。 */
+export function sameValue(a: unknown, b: unknown): boolean {
 	return a === b || (typeof a === 'object' && a !== null && JSON.stringify(a) === JSON.stringify(b));
 }
