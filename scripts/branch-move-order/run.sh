@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'exit 2' ERR
 cd "$(dirname "$0")/../.."
 mode=${1:-compare}
 if [[ "$mode" != smoke && ( "$mode" != compare || ${GITHUB_ACTIONS:-} != true || ${RUNNER_OS:-} != Linux ) ]]; then
@@ -21,8 +22,23 @@ fi
 echo "Home172/12 $mode $out"
 git rev-parse HEAD | tee "$out/head.txt"
 scripts="$PWD/scripts/branch-move-order"
+# A raw node exit of 1 can also mean a load error. Accept a verdict only
+# after the stage has finished, recorded it and written the complete log.
+run_stage() {
+  local stage=$1
+  shift
+  local -a statuses=(0 0)
+  if ! nice -n 15 node "$@" 2>&1 | tee "$out/$stage.log"; then
+    statuses=("${PIPESTATUS[@]}")
+  fi
+  if [[ ${statuses[1]} != 0 || ! -f "$out/$stage.status" || $(cat "$out/$stage.status") != "${statuses[0]}" ]]; then
+    echo "VERIFIER $stage incomplete" >&2
+    return 2
+  fi
+  return "${statuses[0]}"
+}
 actual=0
-nice -n 15 node "$scripts/check.mjs" "$out" 2>&1 | tee "$out/replay.log" || actual=$?
+run_stage replay "$scripts/check.mjs" "$out" || actual=$?
 
 install_checker() (
   set -eu
@@ -49,9 +65,9 @@ if install_checker; then
   if [[ "$mode" == compare ]] && ! install_reference; then
     echo 'TLC unavailable or failed checksum. Comparison incomplete.' >&2
     model=2
-    nice -n 15 node "$scripts/model.mjs" "$work" "$out" smoke 2>&1 | tee "$out/model.log" || model=2
+    run_stage model "$scripts/model.mjs" "$work" "$out" smoke || model=2
   else
-    nice -n 15 node "$scripts/model.mjs" "$work" "$out" "$mode" 2>&1 | tee "$out/model.log" || model=$?
+    run_stage model "$scripts/model.mjs" "$work" "$out" "$mode" || model=$?
   fi
 else
   model=2

@@ -54,13 +54,37 @@ for (const [label, id, issue, ...mutation] of controls) {
 		|| rows.length !== 2 || rows.some(row => !row.issues.includes(issue))) reportFailure(label, 'control failed');
 	else console.log('CONTROL', label, id, issue, 'both routes');
 }
+// A safe implementation should keep the hand edit and undo/redo only X.
+// In the second schedule this also prevents reaching the intended S failure.
+const stop = 'before-move-A.md-A.md-order';
+const unreachable = 'before-partial-move-A.md-A.md-order';
+const guarded = await run('safe-stop', [
+	'(current) => keysAfter(current, write, index)',
+	'(latest) => samePlacementKeys(latest, current[changes.length]) ? keysAfter(latest, write, index) : null',
+], cases.filter(c => c.id === stop || c.id === unreachable));
+for (const id of [stop, unreachable]) {
+	const rows = guarded.filter(row => row.id === id);
+	const expected = id === stop ? [] : ['missed-failure'];
+	if (rows.length !== 2 || rows.some(({ operations, issues }) =>
+		!equal(issues, expected) || !equal(operations.map(op => op.callbacks.map(c => c.path)),
+			[['X.md', 'A.md'], ['X.md'], ['X.md']])
+		|| operations.some(op => !op.result || op.reload.disk['A.md'].order !== 99))) {
+		reportFailure('safe-stop', id);
+	} else console.log('CONTROL safe-stop', id, expected[0] ?? 'preserved', 'both routes');
+}
 const restored = await run('restored', null, cases);
 if (!equal(original, restored) || original.length !== cases.length * 2) reportFailure('restore', 'replay mismatch');
 else console.log('RESTORED', original.length, 'identical replays');
-const findings = original.filter(row => row.issues.length);
-for (const { route, id, issues } of findings) {
-	console.log('FAIL', route, id, issues.join(','));
-	if (issues.some(issue => issue.startsWith('missed-') || issue === 'invalid-edit-input')) reportFailure(id, issues);
+let findings = 0;
+const incomplete = issue => issue.startsWith('missed-') || issue === 'invalid-edit-input';
+for (const { route, id, issues } of original) {
+	const violations = issues.filter(issue => !incomplete(issue));
+	if (issues.some(incomplete)) reportFailure([route, id], issues.filter(incomplete));
+	if (violations.length) {
+		console.log('FAIL', route, id, violations.join(','));
+		findings++;
+	}
 }
-console.log('replay', original.length, 'failures', findings.length);
-if (findings.length && !process.exitCode) process.exitCode = 1;
+console.log('replay', original.length, 'failures', findings);
+if (findings && !process.exitCode) process.exitCode = 1;
+writeFileSync(join(out, 'replay.status'), String(process.exitCode ?? 0));

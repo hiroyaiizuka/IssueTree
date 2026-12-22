@@ -119,12 +119,18 @@ export async function replay(api, route, scenario) {
 			const applyEdit = () => { expectedDisk[edit.path][edit.key] = edit.value; };
 			if (!conflict) for (const step of steps) {
 				const { path } = step;
+				const preflight = reads[attempted.length];
 				const event = current.callbacks[attempted.length];
 				attempted.push(path);
 				if (edit?.op === op && edit.at === path) applyEdit();
 				const before = keys(expectedDisk[path]);
 				check(event?.readCount === steps.length && equal(event?.before, before), 'callback-input');
-				const rejected = !forward && !equal(before, step[from]);
+				// A move can detect a concurrent edit and decline this write.
+				// Only an unchanged draft on an actual conflict qualifies. The
+				// prefix, stop notice, persisted data and history are checked below.
+				const rejected = forward
+					? preflight?.path === path && !equal(before, preflight.value) && equal(event?.draft, before)
+					: !equal(before, step[from]);
 				const failed = failure?.op === op && failure.at === path;
 				const after = rejected ? before : { ...step[to] };
 				if (forward && path !== 'X.md') after.parent = before.parent;
@@ -167,7 +173,7 @@ export async function replay(api, route, scenario) {
 				}
 			}
 			check(equal(current.history, { undo: next === 'undo' ? [record] : [], redo: next === 'redo' ? [record] : [] }), 'history');
-			if (edit?.op === op && edit.after) {
+			if (edit?.op === op && edit.after && injected) {
 				manual();
 				applyEdit();
 			}
