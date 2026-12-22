@@ -1,0 +1,39 @@
+name: Home172 branch move order
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/branch-move-order.yml'
+      - '.agents/skills/branch-move-order/**'
+      - 'scripts/branch-move-order/**'
+      - 'src/move-branch.ts'
+      - 'src/child-writes.ts'
+      - 'src/tree-location.ts'
+      - 'src/core/branch-moves.ts'
+      - 'src/core/child-order.ts'
+      - 'src/core/issue-tree.ts'
+      - 'src/core/move-history.ts'
+      - 'src/core/parent-links.ts'
+      - 'src/core/recent-writes.ts'
+      - 'src/core/vault-links.ts'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22.23.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: bash scripts/branch-move-order/run.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: branch-move-order
+          path: artifacts/branch-move-order/
+          if-no-files-found: error
